@@ -1,5 +1,6 @@
 //! Single-hop DisplayPort sideband, with MST video disabled.
-use crate::{Command, Feature};
+mod capabilities;
+use crate::{Command, Feature, Input};
 use anyhow::{Context, Result, bail, ensure};
 use std::time::{Duration, Instant};
 // MSTM_CTRL 0x06 enables sideband handling with MST_EN (bit 0) clear.
@@ -11,9 +12,22 @@ const REP: u32 = 0x1400;
 const BRANCH: [u8; 12] = [
     0x90, 0xcc, 0x24, 0x53, 0x59, 0x4e, 0x41, 0x84, 0x31, 0x10, 0x09, 0x04,
 ];
-pub const EDID: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac, 0x10, 0x43];
+// The U4025QW changes EDID product codes as it repartitions the panel.
+// Only accept identities seen on the same monitor during layout tests.
+pub fn dell_product(edid: &[u8]) -> Result<u16> {
+    let &[0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac, lo, hi] = edid else {
+        bail!("invalid Dell EDID prefix")
+    };
+    let product = u16::from_le_bytes([lo, hi]);
+    ensure!(
+        matches!(product, 0x4310 | 0x4312..=0x4316),
+        "unrecognized Dell product DEL{product:04X}"
+    );
+    Ok(product)
+}
 
 pub trait Aux {
+    fn local_product(&self) -> u16;
     fn read(&self, address: u32, buf: &mut [u8]) -> Result<()>;
     fn write(&self, address: u32, data: &[u8]) -> Result<()>;
     fn wait(&self, ms: u64) {
@@ -95,7 +109,7 @@ fn vcp(port: u8, feature: Feature, value: Option<u8>) -> Result<Vec<u8>> {
     ensure!((1..=4).contains(&port), "invalid port");
     let mut body = vec![0x23, port << 4, 0x37];
     if let Some(n) = value {
-        ensure!(n <= 100 && feature != Feature::Input, "invalid write");
+        ensure!(feature.permits(n), "invalid write");
         body.extend([7, 0x51, 0x84, 3, feature as u8, 0, n]);
     } else {
         body.extend([5, 0x51, 0x82, 1, feature as u8]);
@@ -120,8 +134,12 @@ fn decode(feature: Feature, data: &[u8]) -> Result<u16> {
     let max = u16::from_be_bytes([data[6], data[7]]);
     let value = u16::from_be_bytes([data[8], data[9]]);
     ensure!(
-        feature == Feature::Input || (max == 100 && value <= max),
+        !feature.is_level() || (max == 100 && value <= max),
         "unexpected {feature:?} range {value}/{max}"
+    );
+    ensure!(
+        feature != Feature::Mute || matches!(value, 1 | 2),
+        "native mute state unavailable, use BetterDisplay volume-only mute"
     );
     Ok(value)
 }
@@ -223,21 +241,59 @@ impl<A: Aux> Session<'_, A> {
         bail!("too many fragments")
     }
 
-    fn operate(&mut self, cmd: Command) -> Result<u16> {
+    fn operate(&mut self, cmd: Command) -> Result<Option<String>> {
         let p = output(&self.request(&[1])?)?;
         let id = self.request(&[0x22, p << 4 | 1, 0x50, 1, 0, 0x10, 0x50, 12])?;
+        let product = dell_product(payload(&id, p, 12)?)?;
         ensure!(
-            payload(&id, p, 12)? == EDID,
-            "downstream monitor is not DEL4310"
+            product == self.aux.local_product(),
+            "local and downstream Dell product IDs differ"
         );
         let mut monitor = Monitor {
             session: self,
             port: p,
         };
         match cmd {
-            Command::Get(f) => monitor.get(f),
-            Command::Set(f, n) => monitor.set(f, n),
-            Command::Test => monitor.test(),
+            Command::Status => {
+                let raw = monitor.get(Feature::Input)?;
+                let name = Feature::Input.name(raw).unwrap_or("unknown");
+                Ok(Some(format!(
+                    "monitor=DELL U4025QW\nedid=DEL{product:04X}\ntransport=WD25 DisplayPort sideband\nport={p}\nddc=reachable\ninput={name}\ninput_raw={raw:#06x}"
+                )))
+            }
+            Command::RawCapabilities => monitor.capabilities().map(Some),
+            Command::Capabilities => Ok(Some(capabilities::summary(&monitor.capabilities()?)?)),
+            Command::GetName(f) => Ok(Some(f.name(monitor.get(f)?)?.into())),
+            Command::Get(f) => monitor.get(f).map(|v| Some(v.to_string())),
+            Command::Set(f, n) => {
+                ensure!(f != Feature::Input, "input requires a named source");
+                if f.is_level() {
+                    return monitor.set(f, n).map(|v| Some(v.to_string()));
+                }
+                if f == Feature::Mute || (f == Feature::Power && n == 2) {
+                    let caps = monitor.capabilities()?;
+                    ensure!(
+                        capabilities::supports(&caps, f as u8, n),
+                        "monitor does not advertise {f:?} value {n:#04x}, no setting changed"
+                    );
+                    monitor.session.aux.wait(60);
+                }
+                // Power and layout changes can take the link down.
+                monitor.send(f, Some(n))?;
+                Ok(None)
+            }
+            Command::SetInput(target) => monitor.select(target),
+            Command::ToggleInput => {
+                // The low byte tracks the selected source on this U4025QW.
+                let target = match monitor.get(Feature::Input)? {
+                    0x0f19 => Input::DisplayPort,
+                    0x0f0f => Input::Thunderbolt,
+                    raw => bail!("unknown input {raw:#06x}, refusing to toggle"),
+                };
+                monitor.session.aux.wait(60);
+                monitor.select(target)
+            }
+            Command::Test => monitor.test().map(|v| Some(v.to_string())),
         }
     }
 }
@@ -259,6 +315,13 @@ impl<A: Aux> Monitor<'_, '_, A> {
         self.session.aux.wait(85);
         let data = self.session.request(&[0x22, self.port << 4, 0x37, 11])?;
         decode(f, payload(&data, self.port, 11)?)
+    }
+
+    // The target may be asleep. Send one selection and leave wake-up to
+    // the user. An I2C acknowledgement is not a measured input value.
+    fn select(&mut self, target: Input) -> Result<Option<String>> {
+        self.send(Feature::Input, Some(target as u8))?;
+        Ok(None)
     }
 
     fn set(&mut self, f: Feature, n: u8) -> Result<u16> {
@@ -300,7 +363,7 @@ fn finish<T, U>(result: Result<T>, cleanup: Result<U>) -> Result<T> {
     }
 }
 
-pub fn run(a: &impl Aux, cmd: Command) -> Result<u16> {
+pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
     ensure!(
         a.bytes(0x500)? == BRANCH && a.byte(0x21)? == 0x21,
         "unrecognized WD25 revision"
@@ -340,31 +403,32 @@ pub fn allowed_write(address: u32, data: &[u8]) -> bool {
             match body {
                 [1] => true,
                 [0x22, 0x11 | 0x21 | 0x31 | 0x41, 0x50, 1, 0, 0x10, 0x50, 12] => true,
-                [0x22, 0x10 | 0x20 | 0x30 | 0x40, 0x37, 11] => true,
-                [
-                    0x23,
-                    0x10 | 0x20 | 0x30 | 0x40,
-                    0x37,
-                    5,
-                    0x51,
-                    0x82,
-                    1,
-                    0x10 | 0x12 | 0x62 | 0x60,
-                    _,
-                ]
-                | [
-                    0x23,
-                    0x10 | 0x20 | 0x30 | 0x40,
-                    0x37,
-                    7,
-                    0x51,
-                    0x84,
-                    3,
-                    0x10 | 0x12 | 0x62,
-                    0,
-                    0..=100,
-                    _,
-                ] => xor(&body[4..], 0x6e) == 0,
+                [0x22, 0x10 | 0x20 | 0x30 | 0x40, 0x37, 11 | 38] => true,
+                [0x23, 0x10 | 0x20 | 0x30 | 0x40, 0x37, size, packet @ ..]
+                    if packet.len() == usize::from(*size) && xor(packet, 0x6e) == 0 =>
+                {
+                    match packet {
+                        [0x51, 0x83, 0xf3, _, _, _] => true,
+                        [
+                            0x51,
+                            0x82,
+                            1,
+                            0x10 | 0x12 | 0x14 | 0x16 | 0x18 | 0x1a | 0x60 | 0x62 | 0x87 | 0x8d
+                            | 0xd6 | 0xe8 | 0xe9,
+                            _,
+                        ] => true,
+                        [0x51, 0x84, 3, code, 0, value, _] => match code {
+                            0x10 | 0x12 | 0x16 | 0x18 | 0x1a | 0x62 | 0x87 => *value <= 100,
+                            0x60 | 0xe8 => matches!(value, 0x0f | 0x11 | 0x19),
+                            0x8d => matches!(value, 1 | 2),
+                            0xd6 => matches!(value, 1 | 2 | 4),
+                            0x14 => matches!(value, 1 | 4 | 5 | 6 | 8 | 11 | 12),
+                            0xe9 => matches!(value, 0 | 36 | 39..=42),
+                            _ => false,
+                        },
+                        _ => false,
+                    }
+                }
                 _ => false,
             }
         }

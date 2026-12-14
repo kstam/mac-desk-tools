@@ -89,7 +89,15 @@ struct Dock {
     ctrl: Cell<u8>,
     queue: RefCell<VecDeque<Vec<u8>>>,
     level: Cell<u8>,
+    caps: &'static str,
+    offset: Cell<usize>,
+    vcp_writes: RefCell<Vec<(u8, u8)>>,
+    input: Cell<u8>,
+    feature: Cell<u8>,
+    input_reads: Cell<usize>,
     bad_edid: bool,
+    local: Option<u16>,
+    remote: Option<u16>,
     bad_ack: bool,
     corrupt: bool,
     stuck: bool,
@@ -98,6 +106,9 @@ struct Dock {
 }
 
 impl Aux for Dock {
+    fn local_product(&self) -> u16 {
+        self.local.unwrap_or(0x4310)
+    }
     fn wait(&self, _: u64) {}
     fn read(&self, addr: u32, out: &mut [u8]) -> Result<()> {
         match addr {
@@ -140,7 +151,8 @@ impl Aux for Dock {
                     [1] => topology(),
                     [0x22, 0x21, ..] => {
                         let mut id = vec![0x22, 2, 12];
-                        id.extend(EDID);
+                        id.extend([0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac]);
+                        id.extend(self.remote.unwrap_or(0x4310).to_le_bytes());
                         if self.bad_edid {
                             id[14] ^= 1
                         }
@@ -151,10 +163,70 @@ impl Aux for Dock {
                         self.writes.borrow_mut().push(*n);
                         vec![0x23, if self.bad_ack && *n == 90 { 1 } else { 2 }]
                     }
-                    [0x23, _, _, 5, ..] => vec![0x23, 2],
+                    [0x23, _, _, 7, _, _, _, 0x60, 0, n, _] => {
+                        self.input.set(*n);
+                        self.writes.borrow_mut().push(*n);
+                        vec![0x23, if self.bad_ack { 1 } else { 2 }]
+                    }
+                    [0x23, _, _, 6, 0x51, 0x83, 0xf3, hi, lo, _] => {
+                        self.offset.set(usize::from(u16::from_be_bytes([*hi, *lo])));
+                        vec![0x23, 2]
+                    }
+                    [0x22, 0x20, 0x37, 38] => {
+                        let i = self.offset.get();
+                        let data = &self.caps.as_bytes()[i..self.caps.len().min(i + 17)];
+                        let mut b = vec![
+                            0x22,
+                            2,
+                            38,
+                            0x6e,
+                            0x83 + data.len() as u8,
+                            0xe3,
+                            (i >> 8) as u8,
+                            i as u8,
+                        ];
+                        b.extend_from_slice(data);
+                        b.push(xor(&b[3..], 0x50));
+                        b.resize(41, 0);
+                        b
+                    }
+                    [0x23, _, _, 7, _, _, _, code, 0, n, _] => {
+                        self.vcp_writes.borrow_mut().push((*code, *n));
+                        self.level.set(*n);
+                        vec![0x23, 2]
+                    }
+                    [0x23, _, _, 5, _, _, _, f, _] => {
+                        if *f == 0x60 {
+                            self.input_reads.set(self.input_reads.get() + 1);
+                        }
+                        self.feature.set(*f);
+                        vec![0x23, 2]
+                    }
+                    [0x22, 0x20, 0x37, 11] if self.feature.get() == 0x60 => {
+                        let mut b = vec![
+                            0x22,
+                            2,
+                            11,
+                            0x6e,
+                            0x88,
+                            2,
+                            0,
+                            0x60,
+                            0,
+                            0x19,
+                            0x19,
+                            0x0f,
+                            self.input.get(),
+                        ];
+                        b.push(xor(&b[3..], 0x50));
+                        b
+                    }
                     [0x22, 0x20, 0x37, 11] => {
                         let mut b = vec![0x22, 2, 11];
-                        b.extend(ddc(self.level.get()));
+                        let mut reply = ddc(self.level.get());
+                        reply[4] = self.feature.get();
+                        reply[10] = xor(&reply[..10], 0x50);
+                        b.extend(reply);
                         b
                     }
                     _ => panic!("unexpected message"),
@@ -187,7 +259,7 @@ impl Aux for Dock {
 fn full_transaction() {
     let d = Dock::default();
     d.level.set(100);
-    assert_eq!(run(&d, Command::Test).unwrap(), 100);
+    assert_eq!(run(&d, Command::Test).unwrap(), Some("100".into()));
     assert_eq!(*d.writes.borrow(), [90, 100]);
     assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
 }
@@ -288,4 +360,238 @@ fn report_both_errors() {
     );
     let message = result.unwrap_err().to_string();
     assert!(message.contains("bad reply") && message.contains("bad restore"));
+}
+
+#[test]
+fn only_three_inputs_can_pass_both_write_checks() {
+    for n in 0..=255 {
+        let allowed = matches!(n, 0x0f | 0x11 | 0x19);
+        let mut b = vec![0x23, 0x20, 0x37, 7, 0x51, 0x84, 3, 0x60, 0, n];
+        b.push(xor(&b[4..], 0x6e));
+        assert_eq!(vcp(2, Feature::Input, Some(n)).is_ok(), allowed);
+        assert_eq!(allowed_write(REQ, &frame(&b, 0)), allowed);
+        b[8] = 1;
+        b[10] = xor(&b[4..10], 0x6e);
+        assert!(!allowed_write(REQ, &frame(&b, 0)));
+    }
+}
+
+#[test]
+fn input_selection_only_writes_once_even_if_already_selected() {
+    let d = Dock::default();
+    d.input.set(15);
+    assert_eq!(
+        run(&d, Command::SetInput(Input::DisplayPort)).unwrap(),
+        None
+    );
+    assert_eq!(*d.writes.borrow(), [15]);
+    assert_eq!(d.input_reads.get(), 0);
+    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+}
+
+#[test]
+fn toggle_reads_once_and_only_switches_known_sources() {
+    let d = Dock::default();
+    d.input.set(0x11);
+    assert!(run(&d, Command::ToggleInput).is_err());
+    assert!(d.writes.borrow().is_empty());
+    d.input.set(0x19);
+    assert_eq!(run(&d, Command::ToggleInput).unwrap(), None);
+    assert_eq!(run(&d, Command::ToggleInput).unwrap(), None);
+    assert_eq!(*d.writes.borrow(), [15, 25]);
+    assert_eq!(d.input_reads.get(), 3);
+    assert_eq!(
+        run(&d, Command::Get(Feature::Input)).unwrap(),
+        Some("3865".into())
+    );
+    assert_eq!(d.ctrl.get(), 0);
+}
+
+#[test]
+fn lost_input_ack_never_replays_or_reverts() {
+    let d = Dock {
+        bad_ack: true,
+        ..Default::default()
+    };
+    assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
+    assert_eq!(*d.writes.borrow(), [25]);
+    assert_eq!(d.input_reads.get(), 0);
+    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+}
+
+#[test]
+fn bad_monitor_cannot_be_switched() {
+    let d = Dock {
+        bad_edid: true,
+        ..Default::default()
+    };
+    assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
+    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+    assert!(d.writes.borrow().is_empty());
+}
+
+const DELL_CAPS: &str = "(model(U4025QW)vcp(02 10 12 14(01 04 05 06 08 0B 0C) 16 18 1A 60(19 0F 11 ) 62 66(00F2) 87 D6(01 04 05) E8 E9(00 01 02 21 22 24 27 28 29 2A )))";
+
+#[test]
+fn pages_and_advertised_controls() {
+    let d = Dock {
+        caps: DELL_CAPS,
+        ..Default::default()
+    };
+    assert_eq!(
+        run(&d, Command::RawCapabilities).unwrap().as_deref(),
+        Some(DELL_CAPS)
+    );
+    let report = run(&d, Command::Capabilities).unwrap().unwrap();
+    assert!(report.contains("0xD6  on off"));
+    assert!(report.contains("0x8D  not advertised"));
+    assert!(report.contains("0x60  dp hdmi thunderbolt"));
+    assert!(report.contains("0xE9  off 50:50"));
+    assert_eq!(d.ctrl.get(), 0);
+}
+
+#[test]
+fn unsupported_standby_and_mute_never_change_settings() {
+    for caps in [
+        DELL_CAPS,
+        "(model(U4025QW)vcp(02 14(01 02) D6(01 04)",
+        "(model(U4025QW)vcp(8D(01 02) 8D D6(01 02)))",
+    ] {
+        let d = Dock {
+            caps,
+            ..Default::default()
+        };
+        for cmd in [
+            Command::Set(Feature::Mute, 1),
+            Command::Set(Feature::Mute, 2),
+            Command::Set(Feature::Power, 2),
+        ] {
+            assert!(run(&d, cmd).is_err());
+            assert!(d.vcp_writes.borrow().is_empty());
+            assert_eq!(d.ctrl.get(), 0);
+        }
+    }
+    let d = Dock {
+        caps: "(model(U4025QW)vcp(8D(01 02) D6(01 02 04)))",
+        ..Default::default()
+    };
+    for (f, v) in [(Feature::Mute, 1), (Feature::Mute, 2), (Feature::Power, 2)] {
+        assert_eq!(run(&d, Command::Set(f, v)).unwrap(), None);
+    }
+    assert_eq!(*d.vcp_writes.borrow(), [(0x8d, 1), (0x8d, 2), (0xd6, 2)]);
+}
+
+#[test]
+fn cli_to_wire() {
+    for (name, value, code, n) in [
+        ("sharpness", "50", 0x87, 50),
+        ("red", "100", 0x16, 100),
+        ("blue", "33", 0x1a, 33),
+        ("green", "0", 0x18, 0),
+        ("preset", "6500k", 0x14, 5),
+        ("pbp", "75:25", 0xe9, 42),
+        ("sub-input", "hdmi", 0xe8, 17),
+        ("power", "off", 0xd6, 4),
+    ] {
+        let d = Dock::default();
+        let cmd = crate::parse(&["set".into(), name.into(), value.into()]).unwrap();
+        let out = run(&d, cmd).unwrap();
+        assert_eq!(
+            out,
+            Feature::parse(name)
+                .unwrap()
+                .is_level()
+                .then(|| n.to_string())
+        );
+        assert_eq!(*d.vcp_writes.borrow(), [(code, n)]);
+        assert_eq!(d.ctrl.get(), 0);
+    }
+    let d = Dock::default();
+    run(&d, Command::SetInput(Input::Hdmi)).unwrap();
+    assert_eq!(*d.writes.borrow(), [17]);
+    assert_eq!(
+        run(&d, Command::GetName(Feature::Input))
+            .unwrap()
+            .as_deref(),
+        Some("hdmi")
+    );
+    assert!(run(&d, Command::ToggleInput).is_err());
+    assert_eq!(*d.writes.borrow(), [17]);
+}
+
+#[test]
+fn write_allowlists_agree_and_deny_unlisted_codes() {
+    for feature in [
+        Feature::Power,
+        Feature::Pbp,
+        Feature::Preset,
+        Feature::Mute,
+        Feature::Sharpness,
+        Feature::Red,
+        Feature::Green,
+        Feature::Blue,
+        Feature::SubInput,
+    ] {
+        for n in 0..=255 {
+            let mut b = vec![0x23, 0x20, 0x37, 7, 0x51, 0x84, 3, feature as u8, 0, n];
+            b.push(xor(&b[4..], 0x6e));
+            assert_eq!(
+                vcp(2, feature, Some(n)).is_ok(),
+                allowed_write(REQ, &frame(&b, 0))
+            );
+        }
+    }
+    for (code, value) in [
+        (0xd6, 5),
+        (0xe9, 1),
+        (0xe8, 0),
+        (0x14, 7),
+        (0x8d, 0),
+        (0x04, 1),
+    ] {
+        let mut b = vec![0x23, 0x20, 0x37, 7, 0x51, 0x84, 3, code, 0, value];
+        b.push(xor(&b[4..], 0x6e));
+        assert!(!allowed_write(REQ, &frame(&b, 0)));
+    }
+}
+
+#[test]
+fn malformed_mute_and_unknown_named_values_fail() {
+    let d = Dock::default();
+    assert!(run(&d, Command::GetName(Feature::Mute)).is_err());
+    assert!(Feature::Input.name(0x1219).is_err());
+    assert!(Feature::Pbp.name(0x21).is_err());
+    assert_eq!(Feature::Input.name(0x0f19).unwrap(), "thunderbolt");
+    assert_eq!(Feature::Input.name(0x0f0f).unwrap(), "dp");
+}
+
+#[test]
+fn split_screen_requires_matching_known_edids() {
+    for product in [0x4310, 0x4312, 0x4313, 0x4314, 0x4315, 0x4316] {
+        let d = Dock {
+            local: Some(product),
+            remote: Some(product),
+            ..Default::default()
+        };
+        let status = run(&d, Command::Status).unwrap().unwrap();
+        assert!(status.contains(&format!("edid=DEL{product:04X}")));
+        assert_eq!(run(&d, Command::Set(Feature::Pbp, 0)).unwrap(), None);
+        assert_eq!(*d.vcp_writes.borrow(), [(0xe9, 0)]);
+        assert_eq!(d.ctrl.get(), 0);
+    }
+    for (local, remote) in [
+        (0x4310, 0x4316),
+        (0x4316, 0x4310),
+        (0x4311, 0x4311),
+        (0x43ff, 0x43ff),
+    ] {
+        let d = Dock {
+            local: Some(local),
+            remote: Some(remote),
+            ..Default::default()
+        };
+        assert!(run(&d, Command::Set(Feature::Pbp, 0)).is_err());
+        assert!(d.vcp_writes.borrow().is_empty());
+        assert_eq!(d.ctrl.get(), 0);
+    }
 }

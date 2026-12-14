@@ -1,6 +1,6 @@
 # Optional BetterDisplay integration
 
-Use BetterDisplay's predefined **Hardware Brightness** control on the docked Dell profile. The CLI runs once per action. No daemon is needed.
+Use Control Integration on the docked Dell profile. Start with the predefined **Hardware Brightness** control. The CLI runs once per action. No daemon is needed.
 
 ## Prepare a stable binary
 
@@ -9,7 +9,8 @@ From the project directory, build the release and copy it to a location that sur
 ```sh
 cargo build --release --locked
 mkdir -p "$HOME/.local/bin"
-cp -n target/release/wd25-ddc "$HOME/.local/bin/wd25-ddc"
+install -m 755 target/release/wd25-ddc "$HOME/.local/bin/wd25-ddc"
+"$HOME/.local/bin/wd25-ddc" --version
 "$HOME/.local/bin/wd25-ddc" get brightness
 ```
 
@@ -35,8 +36,37 @@ Compare the number to the monitor's joystick menu. Save the current BetterDispla
 6. Prefer reading the device on connection. Enable the integration and prefer hardware brightness. Disable a conflicting DDC brightness assignment if necessary. For direct 0–100 control, turn off Combined Brightness and bring software brightness to 100% when ready for a possible jump in visible brightness.
 7. Try one brightness key on the Dell and run the read command again. Confirm the hardware changed. The panel may retain the setting when switching computers.
 
+## Other sliders and mute
+
+Use the same 0–1 scale, 100 multiplier, `%.0f` outgoing format and 0.6 second starting interval. Paste each action into its own shell script field. The read command goes in the pull field.
+
+| Slider | Action | Read |
+|---|---|---|
+| Contrast | `"$HOME/.local/bin/wd25-ddc" set contrast '[*:VALUE:*]'` | `"$HOME/.local/bin/wd25-ddc" get contrast` |
+| Volume | `"$HOME/.local/bin/wd25-ddc" set volume '[*:VALUE:*]'` | `"$HOME/.local/bin/wd25-ddc" get volume` |
+| Sharpness | `"$HOME/.local/bin/wd25-ddc" set sharpness '[*:VALUE:*]'` | `"$HOME/.local/bin/wd25-ddc" get sharpness` |
+
+For volume, check the audio device association and controller precedence. For this Dell, use **Audio Device Configuration** and choose the volume-only mute and unmute methods. Use 0 as the minimum and verify that it actually silences the speakers. Leave native mute unassigned. BetterDisplay manages the previous level. The helper stores no state.
+
+## Input actions
+
+Under Configure Integration Controls, create separate **command** controls as needed. Custom controls require BetterDisplay Pro. These are one-shot actions with no startup restoration or polling.
+
+| Action | Shell script |
+|---|---|
+| Show M4 | `"$HOME/.local/bin/wd25-ddc" set input dp` |
+| Show M2 | `"$HOME/.local/bin/wd25-ddc" set input thunderbolt` |
+| Show HDMI | `"$HOME/.local/bin/wd25-ddc" set input hdmi` |
+| Toggle between the two Macs | `"$HOME/.local/bin/wd25-ddc" toggle input` |
+
+The command runs on the M4. Once the Dell routes the keyboard to another computer, a shortcut on that keyboard may no longer reach the M4. Use the M4's own keyboard or the monitor joystick to return. Selecting a sleeping Mac can leave the panel black until you wake it. The helper does not wake it or switch back. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
+
+## Undo
+
 To undo, disable the added control, restore the recorded profile settings and check the desired brightness on the monitor. Wait for pending commands to finish before removing the binary.
 
 These are setup instructions for BetterDisplay 5.4.1. The integration has not been enabled or tested end to end.
 
 [BetterDisplay Control Integration guide](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/control-integration/) · [Device Control Settings](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/settings/)
+
+[BetterDisplay audio configuration and mute methods](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/volume-control/)

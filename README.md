@@ -10,25 +10,74 @@ Use a recent stable Rust toolchain and Apple's command line tools. For Homebrew'
 
 ```sh
 cargo build --release --locked
-./target/release/wd25-ddc get brightness
-./target/release/wd25-ddc get contrast
-./target/release/wd25-ddc get volume
-./target/release/wd25-ddc get input
+mkdir -p "$HOME/.local/bin"
+install -m 755 target/release/wd25-ddc "$HOME/.local/bin/wd25-ddc"
+wd25-ddc status
+wd25-ddc capabilities
+wd25-ddc get brightness
+wd25-ddc get contrast
+wd25-ddc get volume
+wd25-ddc get input
 ```
 
-Success prints one decimal integer. Failures exit nonzero and write diagnostics to stderr. Brightness, contrast and volume use 0–100. Input returns the raw 16-bit VCP 0x60 value. The Dell reported 3865 (0x0F19) on DP. Input switching is intentionally unavailable.
+The install command replaces any existing `~/.local/bin/wd25-ddc`. Use the full path if the directory is outside your shell's PATH. Run `wd25-ddc --help` for syntax.
 
-## Changes to the monitor
+`status` verifies the dock, connected output, Dell identity and a live input read. `capabilities` queries the panel and shows the controls this CLI recognizes. `capabilities --raw` prints the full monitor string. Capabilities reads take several seconds and hold the same lock as regular commands. Use them for diagnosis, outside slider actions.
 
-Each `set` changes the physical monitor and checks the value by reading it back. A failed acknowledgement or readback can still mean the setting changed. Check the panel before repeating a failed write.
+Numeric getters and verified level changes print one integer. Use `get input --name` for the selected source or plain `get input` for the raw 16-bit VCP 0x60 value. Named settings exit quietly after the dock acknowledges the request. Check them with a separate getter as needed. Failures exit nonzero with diagnostics on stderr.
+
+## Switch inputs
+
+Run these commands on the Mac attached to the WD25, even when the other Mac is visible. Each line is an alternative.
 
 ```sh
-./target/release/wd25-ddc set brightness 65
-./target/release/wd25-ddc set contrast 75
-./target/release/wd25-ddc set volume 40
+wd25-ddc set input dp
+wd25-ddc set input thunderbolt
+wd25-ddc set input hdmi
+wd25-ddc toggle input
+wd25-ddc get input --name
 ```
 
-The optional `./target/release/wd25-ddc test brightness` requires a starting brightness of 100. It sets 90, checks it, then attempts to restore and verify 100 even if the first write reports an error. Do not unplug the dock, change inputs or put the Mac to sleep during a transaction. A disconnect, forced kill or driver failure can prevent cleanup. If recovery fails, reconnect the dock and check brightness using the monitor joystick.
+| Dell source | Mac in the tested setup | Value written | Raw readback |
+|---|---|---|---|
+| DisplayPort | M4 via WD25 | 0x0F | 3855 (0x0F0F) |
+| Thunderbolt | M2 direct | 0x19 | 3865 (0x0F19) |
+
+The Dell also advertises HDMI (0x11). Select it explicitly. Toggle only switches between DP and Thunderbolt, and refuses HDMI and unrecognized values. The monitor's existing USB mapping determines which peripherals follow the picture. Switching can disconnect USB storage, so finish transfers and eject shared drives first.
+
+An explicit selection sends one Set VCP command. Toggle reads the current source once and sends one selection. Both exit quietly after the dock acknowledges the request and its control register is restored. Run `get input` separately to check the selected source. If the dock loses the acknowledgement the switch may still have happened.
+
+The target Mac can be asleep. A black screen is expected until you wake it, for example by pressing a key after the keyboard has switched over. The helper never wakes a Mac, waits for video, repeats an input command or switches back automatically. The monitor's own automatic source selection settings still apply. The Mac running the command needs to be awake and able to reach the WD25.
+
+## Controls
+
+| Command after `set` | Values | Notes |
+|---|---|---|
+| `brightness`, `contrast`, `volume`, `sharpness` | 0–100 | Whole numbers only |
+| `red`, `green`, `blue` | 0–100 | RGB gain, selecting a gain changed the preset to `user2` on the test panel |
+| `preset` | `srgb`, `5000k`, `6500k`, `7500k`, `9300k`, `user1`, `user2` | MCCS preset codes |
+| `pbp` | `off`, `50:50`, `80:20`, `20:80`, `75:25`, `25:75` | Dell-specific layout, main image first |
+| `sub-input` | `dp`, `thunderbolt`, `hdmi` | Secondary source, leaves layout alone |
+| `power` | `on`, `off`, `standby` | Standby requires explicit advertisement |
+| `mute` | `on`, `off` | Requires advertised native mute |
+
+For named controls use `get preset --name`, `get pbp --name`, `get sub-input --name`, `get power --name` or `get mute --name`. Unknown named states return an error. Use the numeric getter for diagnostics. An unrecognized mute response is an error in either format.
+
+**On the tested U4025QW** the monitor advertises D6 values 01, 04 and 05. The helper allows explicit on (01) and DPMS off (04). It refuses standby (02) unless advertised, and never sends the write-only power-off value 05. The panel can stop answering DDC after power changes. Be prepared to turn it on manually. It omits native mute (8D) and returned a nonstandard mute state. Use BetterDisplay's volume-only mute option. The CLI checks capabilities before any standby or native mute write and never substitutes a different control.
+
+PBP and sub-input are experimental Dell extensions. Changing the layout can renegotiate video or move USB devices. The CLI sends only the specified request.
+
+## Level changes
+
+Each level change is checked by reading the value back. A failed acknowledgement or readback can still mean the setting changed. Check the panel before repeating a failed write.
+
+```sh
+wd25-ddc set brightness 65
+wd25-ddc set contrast 75
+wd25-ddc set volume 40
+```
+
+The optional `wd25-ddc test brightness` requires a starting brightness of 100. It sets 90, checks it, then attempts to restore and verify 100 even if the first write reports an error. Do not unplug the dock, change inputs or put the Mac to sleep during a transaction. A disconnect, forced kill or driver failure can prevent cleanup. If recovery fails, reconnect the dock and check brightness using the monitor joystick.
 
 [BetterDisplay setup](BetterDisplay.md) explains how to use the existing brightness slider and keys. Building and running the CLI leaves BetterDisplay preferences alone.
 
@@ -36,7 +85,7 @@ The optional `./target/release/wd25-ddc test brightness` requires a starting bri
 
 1. Serialize access with a per-user file lock shared with the original Python helper. Check the active DisplayPort service, external DP proxy, EDID prefix, branch identity (`90cc2453594e418431100904`) and capabilities.
 2. Require idle message flags and MSTM_CTRL at zero. Temporarily write 0x06 to DPCD 0x111. The MST video enable bit stays clear. Even read commands require these temporary dock writes.
-3. Use LINK_ADDRESS to locate the sole connected output, then read its EDID over remote I²C. Require DEL4310 before addressing the monitor. Validate sequence numbers, fragment checksums, port acknowledgements and DDC checksums.
+3. Use LINK_ADDRESS to locate the sole connected output, then read its EDID over remote I²C. Require the local and downstream EDIDs to agree on a tested U4025QW product code (DEL4310 or DEL4312–DEL4316) before sending VCP commands. Validate sequence numbers, fragment checksums, port acknowledgements and DDC checksums.
 4. Send an allowlisted VCP request, restore MSTM_CTRL through the same handle and verify the branch and control register. Defer ordinary termination signals through cleanup.
 
 No firmware flashing, login agent, global key listener, second Mac relay or privileged installation is required. The dock's ability to forward these messages does not establish why ordinary macOS DDC fails.
@@ -49,9 +98,29 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-These tests use wire vectors and a simulated dock. Hardware checks on one M4 Max with a WD25 and U4025QW verified brightness 100 → 90 → 100, contrast 75, volume 50 and raw input 3865. Only brightness writes have been exercised on the physical display. The original helper independently confirmed brightness 100 and the dock's control and message registers read zero. The connection reported 5120 × 2160 at 120 Hz, 10-bit full-range RGB SDR. Three timed brightness reads per implementation gave medians of 271 ms for Rust and 320 ms for Python on this setup. Recheck after hardware or software changes.
+These tests use wire vectors and a simulated dock. Hardware checks on one M4 Max with a WD25 and U4025QW verified brightness 100 → 90 → 100, contrast 75, volume 50 and raw input 3865. Live reads also returned sharpness 50, RGB gains 100, preset 6500 K, PBP off, secondary source DP and power on. The original helper independently confirmed brightness 100 and the dock's control and message registers read zero. The connection reported 5120 × 2160 at 120 Hz, 10-bit full-range RGB SDR. Three timed brightness reads per implementation gave medians of 271 ms for Rust and 320 ms for Python on this setup. Recheck after hardware or software changes.
+
+The M4 could send commands through the WD25 even with Thunderbolt selected. Hardware testing showed a black screen when selecting the sleeping M4. With the display awake, the user confirmed the M2 → M4 → M2 round trip. The M4 saw the keyboard, trackpad and webcam arrive on DP and leave on Thunderbolt. During testing an early readback still showed DP and a second Thunderbolt command was issued. The final implementation leaves verification and any further selection to the user.
+
+### Individual hardware tests on 2026-12-14
+
+| Control | Observed sequence | Result |
+|---|---|---|
+| Contrast | 75 → 74 → 75 | Verified |
+| Volume | 50 → 48 → 50 | Verified |
+| Sharpness | 50 → 40 → 50 | Separate read confirmed the change after an invalid immediate reply |
+| Color preset | 6500 K → 7500 K → 6500 K | Verified |
+| Red, green, blue separately | 100 → 99 → 100 | Separate reads confirmed each change. Each gain write also selected user2. Setting the gain back did not restore the preset, so the test explicitly restored 6500 K each time. |
+| Power | off → on → off | Verified using D6. Power on alone subsequently did not restore the picture. Explicitly reselecting Thunderbolt restored the 120 Hz signal. |
+| Secondary input | DP → DP | Acknowledged and read back. A different secondary source was not tested. |
+
+PBP changes the EDID product code. All five layouts were selected individually and returned to off, with Thunderbolt primary and DP secondary. The DP-side IDs were DEL4312 (80:20), DEL4313 (20:80), DEL4314 (25:75), DEL4315 (75:25) and DEL4316 (50:50). A temporary build matching each observed ID verified and restored the split during discovery. The corrected installed helper then completed off → 50:50 → off using both IDs. Wait for the display to re-enumerate before sending another command.
+
+HDMI was excluded. The monitor did not advertise native mute or standby, so neither was written. An invalid DDC reply is inconclusive. Check the actual value separately before deciding whether to send another command.
 
 ## References
 
 - [DockDesk's WD19S sideband investigation](https://github.com/chdominguez/DockDesk/blob/main/docs/research-notes.md)
 - [Linux DRM DisplayPort sideband message layout and CRC handling](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/display/drm_dp_mst_topology.c)
+- [MCCS feature encodings used by ddcutil](https://github.com/rockowitz/ddcutil/blob/master/src/vcp/vcp_feature_codes.c)
+- [U4025QW PBP and secondary input observations](https://gist.github.com/shsw228/77c5ec59e5c48c46f36bb8a5a7a25b49)

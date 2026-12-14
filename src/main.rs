@@ -1,48 +1,57 @@
-//! One transaction per invocation. Keep stdout suitable for BetterDisplay.
+//! One locked operation per invocation. Keep stdout suitable for BetterDisplay.
 use anyhow::{Result, bail, ensure};
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod mac;
 mod protocol;
 
-const USAGE: &str = "wd25-ddc get brightness|contrast|volume|input
-wd25-ddc set brightness|contrast|volume 0..100
-wd25-ddc test brightness  (temporarily change 100 -> 90 -> 100)";
+mod controls;
+use controls::{Feature, Input};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(u8)]
-enum Feature {
-    Brightness = 0x10,
-    Contrast = 0x12,
-    Volume = 0x62,
-    Input = 0x60,
-}
+const USAGE: &str = "wd25-ddc status | capabilities [--raw]
+wd25-ddc get brightness|contrast|volume|sharpness|red|green|blue
+wd25-ddc set brightness|contrast|volume|sharpness|red|green|blue 0..100
+wd25-ddc get input|power|preset|pbp|sub-input|mute [--name]
+wd25-ddc set input|sub-input dp|thunderbolt|hdmi
+wd25-ddc toggle input  (DP and Thunderbolt only)
+wd25-ddc set power on|standby|off
+wd25-ddc set mute on|off
+wd25-ddc set preset srgb|5000k|6500k|7500k|9300k|user1|user2
+wd25-ddc set pbp off|50:50|80:20|20:80|75:25|25:75
+wd25-ddc test brightness  (temporarily change 100 -> 90 -> 100)
+
+Native mute and standby require advertised support. Input selection never wakes a Mac.";
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Command {
+    Status,
+    Capabilities,
+    RawCapabilities,
     Get(Feature),
+    GetName(Feature),
     Set(Feature, u8),
+    SetInput(Input),
+    ToggleInput,
     Test,
 }
 
 fn parse(args: &[String]) -> Result<Command> {
-    let feature = match args.get(1).map(String::as_str) {
-        Some("brightness") => Feature::Brightness,
-        Some("contrast") => Feature::Contrast,
-        Some("volume") => Feature::Volume,
-        Some("input") => Feature::Input,
-        _ => bail!("{USAGE}"),
-    };
-    match args {
-        [op, _] if op == "get" => Ok(Command::Get(feature)),
-        [op, _] if op == "test" && feature == Feature::Brightness => Ok(Command::Test),
-        [op, _, raw] if op == "set" && feature != Feature::Input => {
-            ensure!(
-                (1..=3).contains(&raw.len()) && raw.bytes().all(|c| c.is_ascii_digit()),
-                "expected an integer from 0 to 100"
-            );
-            let n = raw.parse::<u8>()?;
-            ensure!(n <= 100, "value exceeds 100");
-            Ok(Command::Set(feature, n))
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["status"] => Ok(Command::Status),
+        ["capabilities", "--raw"] => Ok(Command::RawCapabilities),
+        ["capabilities"] => Ok(Command::Capabilities),
+        ["toggle", "input"] => Ok(Command::ToggleInput),
+        ["test", "brightness"] => Ok(Command::Test),
+        ["get", name] => Ok(Command::Get(Feature::parse(name)?)),
+        ["get", name, "--name"] => {
+            let feature = Feature::parse(name)?;
+            ensure!(!feature.is_level(), "level controls are numeric");
+            Ok(Command::GetName(feature))
+        }
+        ["set", "input", source] => Ok(Command::SetInput(Input::parse(source)?)),
+        ["set", name, value] => {
+            let feature = Feature::parse(name)?;
+            Ok(Command::Set(feature, feature.parse_value(value)?))
         }
         _ => bail!("{USAGE}"),
     }
@@ -54,6 +63,10 @@ fn main() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
+    if matches!(&args[..],[s] if s=="--version") {
+        println!("wd25-ddc {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let cmd = parse(&args)?;
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
@@ -61,7 +74,9 @@ fn main() -> Result<()> {
         if cmd == Command::Test {
             eprintln!("Verified brightness 100 -> 90 -> 100 and restored MSTM_CTRL to 0x00");
         }
-        println!("{value}");
+        if let Some(value) = value {
+            println!("{value}");
+        }
         Ok(())
     }
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
@@ -75,7 +90,12 @@ fn rejects_unsafe_commands() {
         "set brightness +1",
         "set volume 101",
         "set input 1",
+        "set input 25",
+        "set input auto",
+        "set input 0x0F",
         "test contrast",
+        "toggle brightness",
+        "toggle input dp",
         "set 0x10 2",
         "set brightness 1.0",
         "get brightness extra",
@@ -97,5 +117,23 @@ fn rejects_unsafe_commands() {
     assert_eq!(
         parse(&["set".into(), "brightness".into(), "0".into()]).unwrap(),
         Command::Set(Feature::Brightness, 0)
+    );
+}
+
+#[test]
+fn named_input_commands() {
+    for (name, target) in [
+        ("dp", Input::DisplayPort),
+        ("hdmi", Input::Hdmi),
+        ("thunderbolt", Input::Thunderbolt),
+    ] {
+        assert_eq!(
+            parse(&["set".into(), "input".into(), name.into()]).unwrap(),
+            Command::SetInput(target)
+        );
+    }
+    assert_eq!(
+        parse(&["toggle".into(), "input".into()]).unwrap(),
+        Command::ToggleInput
     );
 }

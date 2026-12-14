@@ -1,7 +1,7 @@
 //! Apple silicon transport. Keep private IOKit ABI assumptions in this module.
 use crate::{
     Command,
-    protocol::{self, Aux, EDID},
+    protocol::{self, Aux},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -58,12 +58,14 @@ impl Cf {
         Ok(unsafe { CFEqual(self.0, other.0) != 0 })
     }
 
-    fn dell_edid(&self) -> bool {
-        // The object owns this byte storage for the duration of the comparison.
+    fn dell_product(&self) -> Result<u16> {
+        // The CF object owns this storage through the prefix validation.
         unsafe {
-            CFGetTypeID(self.0) == CFDataGetTypeID()
-                && CFDataGetLength(self.0) >= EDID.len() as isize
-                && std::slice::from_raw_parts(CFDataGetBytePtr(self.0), EDID.len()) == EDID
+            ensure!(
+                CFGetTypeID(self.0) == CFDataGetTypeID() && CFDataGetLength(self.0) >= 12,
+                "missing or incomplete display EDID"
+            );
+            protocol::dell_product(std::slice::from_raw_parts(CFDataGetBytePtr(self.0), 12))
         }
     }
 }
@@ -120,6 +122,7 @@ fn symbol(name: &CStr) -> Result<*mut c_void> {
 }
 
 struct Device {
+    product: u16,
     handle: Cf,
     read: Read,
     write: Write,
@@ -139,10 +142,10 @@ impl Device {
             Ok(unsafe { CFEqual(active.0, kCFBooleanTrue) != 0 })
         })?;
         ensure!(
-            display.property(c"ProductName")?.equals(c"DELL U4025QW")?
-                && display.property(c"EDID")?.dell_edid(),
+            display.property(c"ProductName")?.equals(c"DELL U4025QW")?,
             "expected U4025QW on DisplayPort"
         );
+        let product = display.property(c"EDID")?.dell_product()?;
         let proxy = Service::single(c"DCPDPDeviceProxy", |s| {
             s.property(c"Location")?.equals(c"External")
         })?;
@@ -156,6 +159,7 @@ impl Device {
             let h = create(null(), proxy.0);
             ensure!(!h.is_null(), "could not open DP device");
             Ok(Self {
+                product,
                 handle: Cf(h),
                 read,
                 write,
@@ -165,6 +169,10 @@ impl Device {
 }
 
 impl Aux for Device {
+    fn local_product(&self) -> u16 {
+        self.product
+    }
+
     fn read(&self, address: u32, buf: &mut [u8]) -> Result<()> {
         ensure!((1..=16).contains(&buf.len()), "invalid AUX size");
         let status =
@@ -239,7 +247,7 @@ impl Drop for Signals {
     }
 }
 
-pub fn execute(cmd: Command) -> Result<u16> {
+pub fn execute(cmd: Command) -> Result<Option<String>> {
     let _lock = lock()?;
     let device = Device::open()?;
     let _signals = Signals::defer()?;
