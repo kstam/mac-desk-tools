@@ -57,14 +57,19 @@ impl Cf {
         Ok(unsafe { CFEqual(self.0, other.0) != 0 })
     }
 
-    fn dell_product(&self) -> Result<u16> {
-        // The CF object owns this storage through the prefix validation.
+    fn edid_base(&self) -> Result<Vec<u8>> {
+        // Copy at most the base block while the CF object owns the storage.
         unsafe {
             ensure!(
-                CFGetTypeID(self.0) == CFDataGetTypeID() && CFDataGetLength(self.0) >= 12,
-                "missing or incomplete display EDID"
+                CFGetTypeID(self.0) == CFDataGetTypeID(),
+                "invalid display EDID type"
             );
-            protocol::dell_product(std::slice::from_raw_parts(CFDataGetBytePtr(self.0), 12))
+            let len = CFDataGetLength(self.0);
+            ensure!(len >= 12, "missing or incomplete display EDID");
+            Ok(
+                std::slice::from_raw_parts(CFDataGetBytePtr(self.0), len.min(128) as usize)
+                    .to_vec(),
+            )
         }
     }
 }
@@ -121,7 +126,7 @@ fn symbol(name: &CStr) -> Result<*mut c_void> {
 }
 
 struct Device {
-    product: u16,
+    edid: Vec<u8>,
     handle: Cf,
     read: Read,
     write: Write,
@@ -133,9 +138,7 @@ impl Device {
             let active = s.property(c"Active")?;
             Ok(unsafe { CFEqual(active.0, kCFBooleanTrue) != 0 })
         })?;
-        // Use the same Dell vendor/product check as the downstream EDID.
-        // The user-facing ProductName string is not a stable identifier.
-        let product = display.property(c"EDID")?.dell_product()?;
+        let edid = display.property(c"EDID")?.edid_base()?;
         let proxy = Service::single(c"DCPDPDeviceProxy", |s| {
             s.property(c"Location")?.equals(c"External")
         })?;
@@ -149,7 +152,7 @@ impl Device {
             let h = create(null(), proxy.0);
             ensure!(!h.is_null(), "could not open DP device");
             Ok(Self {
-                product,
+                edid,
                 handle: Cf(h),
                 read,
                 write,
@@ -159,8 +162,8 @@ impl Device {
 }
 
 impl Aux for Device {
-    fn local_product(&self) -> u16 {
-        self.product
+    fn local_edid(&self) -> &[u8] {
+        &self.edid
     }
 
     fn read(&self, address: u32, buf: &mut [u8]) -> Result<()> {

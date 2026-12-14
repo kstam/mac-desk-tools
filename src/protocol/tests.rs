@@ -106,7 +106,7 @@ struct Dock {
     feature: Cell<u8>,
     input_reads: Cell<usize>,
     bad_edid: bool,
-    local: Option<u16>,
+    local: Option<Vec<u8>>,
     remote: Option<u16>,
     bad_ack: bool,
     corrupt: bool,
@@ -117,8 +117,10 @@ struct Dock {
 }
 
 impl Aux for Dock {
-    fn local_product(&self) -> u16 {
-        self.local.unwrap_or(0x4310)
+    fn local_edid(&self) -> &[u8] {
+        self.local
+            .as_deref()
+            .unwrap_or(&[0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac, 0x10, 0x43])
     }
     fn wait(&self, _: u64) {}
     fn read(&self, addr: u32, out: &mut [u8]) -> Result<()> {
@@ -639,11 +641,86 @@ fn malformed_mute_and_unknown_named_values_fail() {
     assert_eq!(Feature::Input.name(0x0f0f).unwrap(), "dp");
 }
 
+fn edid_prefix(product: u16) -> Vec<u8> {
+    let mut edid = vec![0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac];
+    edid.extend(product.to_le_bytes());
+    edid
+}
+
+fn named_edid(product: u16, offset: usize, name: &[u8; 13]) -> Vec<u8> {
+    let mut edid = edid_prefix(product);
+    edid.resize(128, 0);
+    edid[offset..offset + 5].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
+    edid[offset + 5..offset + 18].copy_from_slice(name);
+    edid[127] = edid.iter().copied().fold(0u8, u8::wrapping_sub);
+    edid
+}
+
 #[test]
-fn split_screen_requires_matching_known_edids() {
-    for product in [0x4310, 0x4312, 0x4313, 0x4314, 0x4315, 0x4316] {
+fn new_product_requires_the_named_model_and_a_matching_dock_reply() {
+    for offset in [54, 72, 90, 108] {
+        let mut edid = named_edid(0x43ab, offset, b"DELL U4025QW\n");
+        edid.extend([0xff; 128]); // Extensions are outside the base checksum.
+        let mut d = Dock {
+            local: Some(edid),
+            remote: Some(0x4310),
+            ..Default::default()
+        };
+        let cmd = Command::SetInput(Input::Thunderbolt);
+        assert!(run(&d, cmd).is_err());
+        assert!(d.writes.borrow().is_empty());
+        assert_eq!(d.requests.get(), 2);
+        d.remote = Some(0x43ab);
+        assert_eq!(run(&d, cmd).unwrap(), None);
+        assert_eq!(*d.writes.borrow(), [0x19]);
+    }
+}
+
+#[test]
+fn invalid_local_identity_never_sends_sideband_requests() {
+    let valid = named_edid(0x43ab, 90, b"DELL U4025QW\n");
+    let mut corrupt = valid.clone();
+    corrupt[20] ^= 1;
+    let mut other_vendor = valid.clone();
+    other_vendor[8] += 1;
+    other_vendor[127] = other_vendor[127].wrapping_sub(1);
+    for edid in [
+        corrupt,
+        other_vendor,
+        valid[..127].to_vec(),
+        valid[..11].to_vec(),
+        named_edid(0x43ab, 90, b"DELL U4025QX\n"),
+        named_edid(0x4308, 90, b"DELL U4025QX\n"),
+        named_edid(0x43ab, 91, b"DELL U4025QW\n"),
+    ] {
         let d = Dock {
-            local: Some(product),
+            local: Some(edid),
+            ..Default::default()
+        };
+        assert!(run(&d, Command::SetInput(Input::DisplayPort)).is_err());
+        assert_eq!(d.requests.get(), 0);
+    }
+}
+
+#[test]
+fn thunderbolt_product_does_not_bypass_the_dock_check() {
+    let d = Dock {
+        local: Some(named_edid(0x4308, 90, b"DELL U4025QW\n")),
+        branch: Some([0; 12]),
+        ..Default::default()
+    };
+    let error = run(&d, Command::Status).unwrap_err();
+    assert!(error.to_string().contains("expected WD25"));
+    assert_eq!(d.requests.get(), 0);
+}
+
+#[test]
+fn known_edid_prefixes_still_require_matching_downstream_products() {
+    for product in [
+        0x4308, 0x4310, 0x4312, 0x4313, 0x4314, 0x4315, 0x4316, 0x4318,
+    ] {
+        let d = Dock {
+            local: Some(edid_prefix(product)),
             remote: Some(product),
             ..Default::default()
         };
@@ -654,13 +731,14 @@ fn split_screen_requires_matching_known_edids() {
         assert_eq!(d.ctrl.get(), 0);
     }
     for (local, remote) in [
+        (0x4308, 0x4310),
         (0x4310, 0x4316),
         (0x4316, 0x4310),
         (0x4311, 0x4311),
         (0x43ff, 0x43ff),
     ] {
         let d = Dock {
-            local: Some(local),
+            local: Some(edid_prefix(local)),
             remote: Some(remote),
             ..Default::default()
         };

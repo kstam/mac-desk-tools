@@ -14,22 +14,47 @@ const REP: u32 = 0x1400;
 // The next three bytes describe the hardware and firmware revisions.
 const BRANCH_ID: &[u8; 9] = b"\x90\xcc\x24SYNA\x84\x31";
 const MST_CAP: u8 = 1 << 0;
-// The U4025QW changes EDID product codes as it repartitions the panel.
-// Only accept identities seen on the same monitor during layout tests.
-pub fn dell_product(edid: &[u8]) -> Result<u16> {
-    let &[0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac, lo, hi] = edid else {
+
+fn dell_product(edid: &[u8]) -> Result<u16> {
+    let &[0, 255, 255, 255, 255, 255, 255, 0, 0x10, 0xac, lo, hi, ..] = edid else {
         bail!("invalid Dell EDID prefix")
     };
-    let product = u16::from_le_bytes([lo, hi]);
+    Ok(u16::from_le_bytes([lo, hi]))
+}
+
+// The same U4025QW reports different product codes by input and layout.
+// macOS provides the base block, while the dock returns just its prefix.
+fn u4025qw_product(edid: &[u8]) -> Result<u16> {
+    let product = dell_product(edid)?;
+    let known = matches!(product, 0x4308 | 0x4310 | 0x4312..=0x4316 | 0x4318);
+    if let Some(block) = edid.get(..128) {
+        let mut named = false;
+        for descriptor in block[54..126].as_chunks::<18>().0 {
+            if let Some(name) = descriptor.strip_prefix(&[0, 0, 0, 0xfc, 0]) {
+                ensure!(
+                    name.trim_ascii_end() == b"DELL U4025QW",
+                    "unexpected Dell monitor name"
+                );
+                named = true;
+            }
+        }
+        if named {
+            ensure!(
+                block.iter().copied().fold(0u8, u8::wrapping_add) == 0,
+                "invalid U4025QW EDID checksum"
+            );
+            return Ok(product);
+        }
+    }
     ensure!(
-        matches!(product, 0x4310 | 0x4312..=0x4316),
-        "unrecognized Dell product DEL{product:04X}"
+        known,
+        "unrecognized Dell product DEL{product:04X} without a U4025QW name descriptor"
     );
     Ok(product)
 }
 
 pub trait Aux {
-    fn local_product(&self) -> u16;
+    fn local_edid(&self) -> &[u8];
     fn read(&self, address: u32, buf: &mut [u8]) -> Result<()>;
     fn write(&self, address: u32, data: &[u8]) -> Result<()>;
     fn wait(&self, ms: u64) {
@@ -218,13 +243,13 @@ impl<A: Aux> Session<'_, A> {
         bail!("too many fragments")
     }
 
-    fn operate(&mut self, cmd: Command) -> Result<Option<String>> {
+    fn operate(&mut self, cmd: Command, local_product: u16) -> Result<Option<String>> {
         let p = output(&self.request(&[1])?)?;
         let id = self.request(&[0x22, p << 4 | 1, 0x50, 1, 0, 0x10, 0x50, 12])?;
         let product = dell_product(payload(&id, p, 12)?)?;
         ensure!(
-            product == self.aux.local_product(),
-            "local and downstream Dell product IDs differ"
+            product == local_product,
+            "local DEL{local_product:04X} and downstream DEL{product:04X} differ"
         );
         let mut monitor = Monitor {
             session: self,
@@ -359,8 +384,9 @@ fn verify_idle(a: &impl Aux) -> Result<[u8; 12]> {
 }
 
 pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
+    let product = u4025qw_product(a.local_edid())?;
     let branch = verify_idle(a)?;
-    let result = Session { aux: a, seq: 0 }.operate(cmd);
+    let result = Session { aux: a, seq: 0 }.operate(cmd, product);
     // Observe the original device even on failure. Never try to change its mode.
     let verification = verify_idle(a)
         .context("dock did not verify idle after operation")
