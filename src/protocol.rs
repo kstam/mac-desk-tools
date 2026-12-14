@@ -10,9 +10,10 @@ const IRQ: u32 = 0x201;
 const ESI: u32 = 0x2003;
 const REQ: u32 = 0x1000;
 const REP: u32 = 0x1400;
-const BRANCH: [u8; 12] = [
-    0x90, 0xcc, 0x24, 0x53, 0x59, 0x4e, 0x41, 0x84, 0x31, 0x10, 0x09, 0x04,
-];
+// DPCD 0x500..0x508 contains the Synaptics OUI and six-byte VMM8431 ID.
+// The next three bytes describe the hardware and firmware revisions.
+const BRANCH_ID: &[u8; 9] = b"\x90\xcc\x24SYNA\x84\x31";
+const MST_CAP: u8 = 1 << 0;
 // The U4025QW changes EDID product codes as it repartitions the panel.
 // Only accept identities seen on the same monitor during layout tests.
 pub fn dell_product(edid: &[u8]) -> Result<u16> {
@@ -339,26 +340,35 @@ fn finish<T, U>(result: Result<T>, verification: Result<U>) -> Result<T> {
     }
 }
 
-fn verify_idle(a: &impl Aux) -> Result<()> {
+fn verify_idle(a: &impl Aux) -> Result<[u8; 12]> {
+    let branch = a.bytes::<12>(0x500)?;
     ensure!(
-        a.bytes(0x500)? == BRANCH && a.byte(0x21)? == 0x21,
-        "unrecognized WD25 revision"
+        branch.starts_with(BRANCH_ID),
+        "expected WD25 Synaptics VMM8431, got branch {branch:02x?}"
+    );
+    let caps = a.byte(0x21)?;
+    ensure!(
+        caps != 0xff && caps & MST_CAP != 0,
+        "missing or invalid WD25 branch capability (MSTM_CAP={caps:#04x})"
     );
     ensure!(
         a.byte(CTRL)? == 0 && (a.byte(ESI)? | a.byte(IRQ)?) & 0x30 == 0,
         "dock busy or MST active"
     );
-    Ok(())
+    Ok(branch)
 }
 
 pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
-    verify_idle(a)?;
+    let branch = verify_idle(a)?;
     let result = Session { aux: a, seq: 0 }.operate(cmd);
     // Observe the original device even on failure. Never try to change its mode.
-    finish(
-        result,
-        verify_idle(a).context("dock did not verify idle after operation"),
-    )
+    let verification = verify_idle(a)
+        .context("dock did not verify idle after operation")
+        .and_then(|current| {
+            ensure!(current == branch, "dock revision changed during operation");
+            Ok(())
+        });
+    finish(result, verification)
 }
 
 // Independent allowlist at the IOKit boundary. No raw DPCD or arbitrary VCP writes.

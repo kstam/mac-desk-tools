@@ -86,8 +86,16 @@ fn ddc_validation() {
     assert!(payload(&[0x22, 1, 1, 0], 2, 1).is_err());
 }
 
+// Captured from the original WD25, independent of the production matcher.
+const TEST_BRANCH: [u8; 12] = [
+    0x90, 0xcc, 0x24, 0x53, 0x59, 0x4e, 0x41, 0x84, 0x31, 0x10, 0x09, 0x04,
+];
+
 #[derive(Default)]
 struct Dock {
+    branch: Option<[u8; 12]>,
+    after_request: Option<[u8; 12]>,
+    mst_cap: Option<u8>,
     ctrl: Cell<u8>,
     queue: RefCell<VecDeque<Vec<u8>>>,
     level: Cell<u8>,
@@ -115,8 +123,16 @@ impl Aux for Dock {
     fn wait(&self, _: u64) {}
     fn read(&self, addr: u32, out: &mut [u8]) -> Result<()> {
         match addr {
-            0x500 => out.copy_from_slice(&BRANCH),
-            0x21 => out[0] = 0x21,
+            0x500 => {
+                let initial = self.branch.unwrap_or(TEST_BRANCH);
+                let branch = if self.requests.get() == 0 {
+                    initial
+                } else {
+                    self.after_request.unwrap_or(initial)
+                };
+                out.copy_from_slice(&branch);
+            }
+            0x21 => out[0] = self.mst_cap.unwrap_or(0x21),
             CTRL => out[0] = self.ctrl.get(),
             ESI => {
                 out[0] = if self.queue.borrow().is_empty() {
@@ -317,6 +333,65 @@ fn brightness_read_leaves_mode_alone() {
     assert_eq!(d.requests.get(), 4);
     assert!(d.writes.borrow().is_empty());
     assert_eq!(d.ctrl.get(), 0);
+}
+
+#[test]
+fn accepts_new_revisions_and_different_optional_capabilities() {
+    for (revision, caps) in [
+        ([0x10, 0x09, 0x05], 0x21),
+        ([0x20, 0x0a, 0x00], 0x01),
+        ([0x11, 0x09, 0x04], 0x23),
+    ] {
+        let mut branch = TEST_BRANCH;
+        branch[9..].copy_from_slice(&revision);
+        let d = Dock {
+            branch: Some(branch),
+            mst_cap: Some(caps),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&d, Command::Set(Feature::Brightness, 65))
+                .unwrap()
+                .as_deref(),
+            Some("65")
+        );
+        assert_eq!(*d.writes.borrow(), [65]);
+    }
+}
+
+#[test]
+fn rejects_other_controllers_and_missing_capability_before_sideband() {
+    for i in 0..9 {
+        let mut branch = TEST_BRANCH;
+        branch[i] ^= 1;
+        let d = Dock {
+            branch: Some(branch),
+            ..Default::default()
+        };
+        assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
+        assert_eq!(d.requests.get(), 0);
+    }
+    for caps in [0x00, 0x02, 0x20, 0xff] {
+        let d = Dock {
+            mst_cap: Some(caps),
+            ..Default::default()
+        };
+        assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
+        assert_eq!(d.requests.get(), 0);
+    }
+}
+
+#[test]
+fn revision_must_stay_stable_within_one_command() {
+    let mut branch = TEST_BRANCH;
+    branch[11] += 1;
+    let d = Dock {
+        after_request: Some(branch),
+        ..Default::default()
+    };
+    let err = run(&d, Command::Get(Feature::Brightness)).unwrap_err();
+    assert!(err.to_string().contains("dock revision changed"));
+    assert_eq!(d.requests.get(), 4);
 }
 
 #[test]

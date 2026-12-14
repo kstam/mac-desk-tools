@@ -80,7 +80,7 @@ fn main() -> Result<()> {
         Ok(())
     }
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    bail!("{cmd:?} requires Apple silicon macOS 27.0.1")
+    bail!("{cmd:?} requires a native arm64 build on Apple silicon macOS")
 }
 
 #[test]

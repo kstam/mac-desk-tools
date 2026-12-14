@@ -12,7 +12,6 @@ use std::{
         unix::fs::{DirBuilderExt, OpenOptionsExt},
     },
     path::PathBuf,
-    process,
     ptr::{self, null},
     time::{Duration, Instant},
 };
@@ -80,10 +79,10 @@ impl Drop for Service {
 }
 
 impl Service {
-    fn property(&self, key: &CStr) -> Result<Cf> {
-        let key = Cf::string(key)?;
+    fn property(&self, key_name: &CStr) -> Result<Cf> {
+        let key = Cf::string(key_name)?;
         let p = unsafe { IORegistryEntryCreateCFProperty(self.0, key.0, null(), 0) };
-        ensure!(!p.is_null(), "missing registry property");
+        ensure!(!p.is_null(), "missing registry property {key_name:?}");
         Ok(Cf(p))
     }
 
@@ -130,27 +129,18 @@ struct Device {
 
 impl Device {
     fn open() -> Result<Self> {
-        let os = process::Command::new("/usr/bin/sw_vers")
-            .arg("-productVersion")
-            .output()?;
-        ensure!(
-            os.status.success() && String::from_utf8(os.stdout)?.trim() == "27.0.1",
-            "private IOKit API only verified on macOS 27.0.1"
-        );
         let display = Service::single(c"IOPortTransportStateDisplayPort", |s| {
             let active = s.property(c"Active")?;
             Ok(unsafe { CFEqual(active.0, kCFBooleanTrue) != 0 })
         })?;
-        ensure!(
-            display.property(c"ProductName")?.equals(c"DELL U4025QW")?,
-            "expected U4025QW on DisplayPort"
-        );
+        // Use the same Dell vendor/product check as the downstream EDID.
+        // The user-facing ProductName string is not a stable identifier.
         let product = display.property(c"EDID")?.dell_product()?;
         let proxy = Service::single(c"DCPDPDeviceProxy", |s| {
             s.property(c"Location")?.equals(c"External")
         })?;
-        // Private symbols are absent from the SDK stubs. The function signatures
-        // match the tested arm64 ABI only. Keep the framework linked for their lifetime.
+        // Resolve all three private entry points before opening the device.
+        // Symbol presence cannot detect a change to the arm64 calling convention.
         unsafe {
             let create =
                 std::mem::transmute::<*mut c_void, Create>(symbol(c"IODPDeviceCreateWithService")?);
