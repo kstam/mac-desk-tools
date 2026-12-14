@@ -1,5 +1,7 @@
 # Optional BetterDisplay integration
 
+Check `"$HOME/.local/bin/wd25-ddc" --version` before enabling any control. Version 0.2.0 could briefly blank the screen on a read. Use 0.2.1 or later and check a single manual read before enabling callbacks. Leave polling off.
+
 Use Control Integration on the docked Dell profile. Start with the predefined **Hardware Brightness** control. The CLI runs once per action. No daemon is needed.
 
 ## Prepare a stable binary

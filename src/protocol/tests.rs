@@ -23,7 +23,9 @@ fn known_wire_vectors() {
 
 #[test]
 fn write_boundary() {
-    assert!(!allowed_write(CTRL, &[7]));
+    for byte in 0..=255 {
+        assert!(!allowed_write(CTRL, &[byte]));
+    }
     assert!(!allowed_write(IRQ, &[0x30]));
     assert!(!allowed_write(0x500, &[0]));
     assert!(vcp(2, Feature::Input, Some(1)).is_err());
@@ -100,9 +102,10 @@ struct Dock {
     remote: Option<u16>,
     bad_ack: bool,
     corrupt: bool,
-    stuck: bool,
+    change_ctrl_after_request: Option<u8>,
+    requests: Cell<usize>,
+    irq: u8,
     writes: RefCell<Vec<u8>>,
-    ctrl_writes: RefCell<Vec<u8>>,
 }
 
 impl Aux for Dock {
@@ -122,7 +125,7 @@ impl Aux for Dock {
                     0x10
                 }
             }
-            IRQ => out[0] = 0,
+            IRQ => out[0] = self.irq,
             REP..=0x1430 => {
                 let i = (addr - REP) as usize;
                 out.copy_from_slice(&self.queue.borrow().front().unwrap()[i..i + out.len()])
@@ -135,16 +138,14 @@ impl Aux for Dock {
     fn write(&self, addr: u32, data: &[u8]) -> Result<()> {
         assert!(allowed_write(addr, data));
         match addr {
-            CTRL => {
-                self.ctrl_writes.borrow_mut().push(data[0]);
-                if data[0] != 0 || !self.stuck {
-                    self.ctrl.set(data[0])
-                }
-            }
             ESI => {
                 self.queue.borrow_mut().pop_front();
             }
             REQ => {
+                self.requests.set(self.requests.get() + 1);
+                if let Some(value) = self.change_ctrl_after_request {
+                    self.ctrl.set(value);
+                }
                 let body = &data[3..data.len() - 1];
                 let seq = (data[2] >> 4) & 1;
                 let reply = match body {
@@ -261,7 +262,7 @@ fn full_transaction() {
     d.level.set(100);
     assert_eq!(run(&d, Command::Test).unwrap(), Some("100".into()));
     assert_eq!(*d.writes.borrow(), [90, 100]);
-    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+    assert_eq!(d.ctrl.get(), 0);
 }
 
 #[test]
@@ -304,52 +305,50 @@ fn invalid_link_or_identity() {
 }
 
 #[test]
-fn busy_or_failed_restoration() {
-    let d = Dock {
-        stuck: true,
-        ..Dock::default()
-    };
-    d.ctrl.set(1);
-    let get = Command::Get(Feature::Brightness);
-    assert!(run(&d, get).is_err());
-    assert!(d.ctrl_writes.borrow().is_empty());
-    d.ctrl.set(0);
-    assert!(
-        run(&d, get)
-            .unwrap_err()
-            .to_string()
-            .contains("restoration")
+fn brightness_read_leaves_mode_alone() {
+    let d = Dock::default();
+    d.level.set(75);
+    assert_eq!(
+        run(&d, Command::Get(Feature::Brightness))
+            .unwrap()
+            .as_deref(),
+        Some("75")
     );
+    assert_eq!(d.requests.get(), 4);
+    assert!(d.writes.borrow().is_empty());
+    assert_eq!(d.ctrl.get(), 0);
 }
 
 #[test]
-fn unwinding_restores_control() {
-    let dock = Dock::default();
-    dock.ctrl.set(6);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _session = Session {
-            aux: &dock,
-            seq: 0,
-            armed: true,
+fn busy_dock_never_receives_a_request() {
+    for (ctrl, irq) in [(1, 0), (6, 0), (0, 0x10), (0, 0x20)] {
+        let d = Dock {
+            irq,
+            ..Default::default()
         };
-        panic!("simulated transaction panic");
-    }));
-    assert!(result.is_err());
-    assert_eq!(*dock.ctrl_writes.borrow(), [0]);
+        d.ctrl.set(ctrl);
+        assert!(run(&d, Command::Get(Feature::Brightness)).is_err());
+        assert_eq!(d.requests.get(), 0);
+        assert_eq!(d.ctrl.get(), ctrl);
+    }
 }
 
 #[test]
-fn do_not_overwrite_external_change() {
-    let dock = Dock::default();
-    dock.ctrl.set(7);
-    let mut session = Session {
-        aux: &dock,
-        seq: 0,
-        armed: true,
+fn external_change_stops_further_requests_and_is_never_overwritten() {
+    let d = Dock {
+        change_ctrl_after_request: Some(6),
+        ..Default::default()
     };
-    assert!(session.restore().is_err());
-    drop(session);
-    assert!(dock.ctrl_writes.borrow().is_empty());
+    let error = run(&d, Command::Set(Feature::Brightness, 50)).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("sideband busy or control changed")
+    );
+    assert!(error.to_string().contains("dock did not verify idle"));
+    assert_eq!(d.ctrl.get(), 6);
+    assert_eq!(d.requests.get(), 1);
+    assert!(d.writes.borrow().is_empty());
 }
 
 #[test]
@@ -386,7 +385,7 @@ fn input_selection_only_writes_once_even_if_already_selected() {
     );
     assert_eq!(*d.writes.borrow(), [15]);
     assert_eq!(d.input_reads.get(), 0);
-    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+    assert_eq!(d.ctrl.get(), 0);
 }
 
 #[test]
@@ -416,7 +415,7 @@ fn lost_input_ack_never_replays_or_reverts() {
     assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
     assert_eq!(*d.writes.borrow(), [25]);
     assert_eq!(d.input_reads.get(), 0);
-    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+    assert_eq!(d.ctrl.get(), 0);
 }
 
 #[test]
@@ -426,7 +425,7 @@ fn bad_monitor_cannot_be_switched() {
         ..Default::default()
     };
     assert!(run(&d, Command::SetInput(Input::Thunderbolt)).is_err());
-    assert_eq!(*d.ctrl_writes.borrow(), [6, 0]);
+    assert_eq!(d.ctrl.get(), 0);
     assert!(d.writes.borrow().is_empty());
 }
 

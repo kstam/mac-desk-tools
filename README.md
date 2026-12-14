@@ -4,6 +4,8 @@ Control a Dell U4025QW from an Apple silicon Mac through the Dell Pro Dock WD25.
 
 This is an experimental, hardware-specific CLI. It uses private IOKit functions verified on **arm64 macOS 27.0.1**. It refuses other OS versions, unknown dock revisions, ambiguous outputs and unexpected monitor identities. Keep DDC/CI enabled in the monitor's Others menu.
 
+**Use 0.2.1 or later on this dock.** Version 0.2.0 could briefly blank the Dell during a simple read. Check the installed version with `wd25-ddc --version` before running hardware commands. Version 0.2.1 leaves the dock’s display mode alone.
+
 ## Build and read
 
 Use a recent stable Rust toolchain and Apple's command line tools. For Homebrew's keg-only rustup, first run `export PATH="$(brew --prefix rustup)/bin:$PATH"` in the build shell.
@@ -45,7 +47,7 @@ wd25-ddc get input --name
 
 The Dell also advertises HDMI (0x11). Select it explicitly. Toggle only switches between DP and Thunderbolt, and refuses HDMI and unrecognized values. The monitor's existing USB mapping determines which peripherals follow the picture. Switching can disconnect USB storage, so finish transfers and eject shared drives first.
 
-An explicit selection sends one Set VCP command. Toggle reads the current source once and sends one selection. Both exit quietly after the dock acknowledges the request and its control register is restored. Run `get input` separately to check the selected source. If the dock loses the acknowledgement the switch may still have happened.
+An explicit selection sends one Set VCP command. Toggle reads the current source once and sends one selection. Both exit quietly after the dock acknowledges the request and the helper verifies that the dock is idle. Run `get input` separately to check the selected source. If the dock loses the acknowledgement the switch may still have happened.
 
 The target Mac can be asleep. A black screen is expected until you wake it, for example by pressing a key after the keyboard has switched over. The helper never wakes a Mac, waits for video, repeats an input command or switches back automatically. The monitor's own automatic source selection settings still apply. The Mac running the command needs to be awake and able to reach the WD25.
 
@@ -84,9 +86,9 @@ The optional `wd25-ddc test brightness` requires a starting brightness of 100. I
 ## Transport and safeguards
 
 1. Serialize access with a per-user file lock shared with the original Python helper. Check the active DisplayPort service, external DP proxy, EDID prefix, branch identity (`90cc2453594e418431100904`) and capabilities.
-2. Require idle message flags and MSTM_CTRL at zero. Temporarily write 0x06 to DPCD 0x111. The MST video enable bit stays clear. Even read commands require these temporary dock writes.
+2. Require idle message flags and MSTM_CTRL (DPCD 0x111) at zero. Send sideband messages directly at zero. The IOKit write allowlist rejects every write to MSTM_CTRL. Even a read writes request packets and acknowledges replies.
 3. Use LINK_ADDRESS to locate the sole connected output, then read its EDID over remote I²C. Require the local and downstream EDIDs to agree on a tested U4025QW product code (DEL4310 or DEL4312–DEL4316) before sending VCP commands. Validate sequence numbers, fragment checksums, port acknowledgements and DDC checksums.
-4. Send an allowlisted VCP request, restore MSTM_CTRL through the same handle and verify the branch and control register. Defer ordinary termination signals through cleanup.
+4. Check MSTM_CTRL before each request. After success or failure, verify the branch, control register and idle flags through the original handle. If the mode changes externally, fail without trying to change it back. Defer ordinary termination signals through verification.
 
 No firmware flashing, login agent, global key listener, second Mac relay or privileged installation is required. The dock's ability to forward these messages does not establish why ordinary macOS DDC fails.
 
@@ -98,7 +100,24 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-These tests use wire vectors and a simulated dock. Hardware checks on one M4 Max with a WD25 and U4025QW verified brightness 100 → 90 → 100, contrast 75, volume 50 and raw input 3865. Live reads also returned sharpness 50, RGB gains 100, preset 6500 K, PBP off, secondary source DP and power on. The original helper independently confirmed brightness 100 and the dock's control and message registers read zero. The connection reported 5120 × 2160 at 120 Hz, 10-bit full-range RGB SDR. Three timed brightness reads per implementation gave medians of 271 ms for Rust and 320 ms for Python on this setup. Recheck after hardware or software changes.
+These tests use wire vectors and a simulated dock.
+
+### WD25 blackout investigation, 2026-12-14
+
+With 0.2.0, a single brightness query coincided with an HDCP reset and a user-confirmed blackout. With MSTM_CTRL left at zero, a discovery probe identified port 2 and a separate brightness query returned 75. The user observed no blackout during either check. The 0.2.1 release build also read 75. macOS logged DisplayPort interrupts during all three checks with no HDCP reset. The following 0.2.1 writes were then checked individually with the M4 on DisplayPort. The user confirmed visible changes without unexpected flashing. Each level was restored and verified with no HDCP resets.
+
+| Control | Hardware readbacks |
+|---|---|
+| Brightness | 75 → 45 → 75 |
+| Contrast | 75 → 55 → 75 |
+| Volume | 50 → 30 → 50 |
+| Sharpness | 50 → 30 → 50 |
+
+The user also confirmed the DisplayPort → Thunderbolt → DisplayPort round trip. The M4 lost and regained the keyboard, trackpad and webcam. HDCP renegotiated on return. The first input read after switching back failed with an invalid reply. A separate read confirmed DisplayPort. No input command was repeated. Changes to input, power and layout can still interrupt video.
+
+### Earlier hardware results through 0.2.0
+
+Hardware checks on one M4 Max with a WD25 and U4025QW verified brightness 100 → 90 → 100, contrast 75, volume 50 and raw input 3865. Live reads also returned sharpness 50, RGB gains 100, preset 6500 K, PBP off, secondary source DP and power on. The original helper independently confirmed brightness 100 and the dock's control and message registers read zero. The connection reported 5120 × 2160 at 120 Hz, 10-bit full-range RGB SDR. Three timed brightness reads per implementation gave medians of 271 ms for Rust and 320 ms for Python on this setup. Recheck after hardware or software changes.
 
 The M4 could send commands through the WD25 even with Thunderbolt selected. Hardware testing showed a black screen when selecting the sleeping M4. With the display awake, the user confirmed the M2 → M4 → M2 round trip. The M4 saw the keyboard, trackpad and webcam arrive on DP and leave on Thunderbolt. During testing an early readback still showed DP and a second Thunderbolt command was issued. The final implementation leaves verification and any further selection to the user.
 

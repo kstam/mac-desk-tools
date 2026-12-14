@@ -1,6 +1,6 @@
 [package]
 name = "wd25-ddc"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 publish = false
 description = "Control a Dell U4025QW via a WD25 on Apple silicon"

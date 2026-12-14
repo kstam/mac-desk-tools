@@ -3,7 +3,8 @@ mod capabilities;
 use crate::{Command, Feature, Input};
 use anyhow::{Context, Result, bail, ensure};
 use std::time::{Duration, Instant};
-// MSTM_CTRL 0x06 enables sideband handling with MST_EN (bit 0) clear.
+// This WD25 answers sideband requests at MSTM_CTRL=0. Writing 0x06 can
+// reset HDCP and blank the picture even for a brightness query.
 const CTRL: u32 = 0x111;
 const IRQ: u32 = 0x201;
 const ESI: u32 = 0x2003;
@@ -155,38 +156,13 @@ fn payload(data: &[u8], port: u8, len: u8) -> Result<&[u8]> {
 struct Session<'a, A: Aux> {
     aux: &'a A,
     seq: u8,
-    armed: bool,
-}
-
-impl<A: Aux> Drop for Session<'_, A> {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = self.restore();
-        }
-    }
 }
 
 impl<A: Aux> Session<'_, A> {
-    // Restore through the original handle even after a read failure. Never reopen
-    // the device during cleanup, as a reconnect could select a different dock.
-    fn restore(&mut self) -> Result<()> {
-        self.armed = false;
-        match self.aux.byte(CTRL) {
-            Ok(0) => (),
-            Ok(6) | Err(_) => self.aux.write(CTRL, &[0])?,
-            Ok(n) => bail!("MSTM_CTRL changed externally to {n:#x}, refusing to overwrite"),
-        }
-        ensure!(
-            self.aux.byte(CTRL)? == 0 && self.aux.bytes(0x500)? == BRANCH,
-            "failed to verify dock restoration"
-        );
-        Ok(())
-    }
-
     fn request(&mut self, body: &[u8]) -> Result<Vec<u8>> {
         let a = self.aux;
         ensure!(
-            a.byte(CTRL)? == 6 && a.byte(ESI)? & 0x30 == 0,
+            a.byte(CTRL)? == 0 && a.byte(ESI)? & 0x30 == 0,
             "sideband busy or control changed"
         );
         a.write(REQ, &frame(body, self.seq))?;
@@ -355,15 +331,15 @@ impl<A: Aux> Monitor<'_, '_, A> {
     }
 }
 
-fn finish<T, U>(result: Result<T>, cleanup: Result<U>) -> Result<T> {
-    match (result, cleanup) {
-        (Err(err), Err(other)) => bail!("{err:#}. Cleanup also failed: {other:#}"),
+fn finish<T, U>(result: Result<T>, verification: Result<U>) -> Result<T> {
+    match (result, verification) {
+        (Err(err), Err(other)) => bail!("{err:#}. Verification also failed: {other:#}"),
         (_, Err(other)) => Err(other),
         (result, _) => result,
     }
 }
 
-pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
+fn verify_idle(a: &impl Aux) -> Result<()> {
     ensure!(
         a.bytes(0x500)? == BRANCH && a.byte(0x21)? == 0x21,
         "unrecognized WD25 revision"
@@ -372,28 +348,22 @@ pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
         a.byte(CTRL)? == 0 && (a.byte(ESI)? | a.byte(IRQ)?) & 0x30 == 0,
         "dock busy or MST active"
     );
-    let mut session = Session {
-        aux: a,
-        seq: 0,
-        armed: true,
-    };
-    let result = (|| {
-        a.write(CTRL, &[6])?;
-        ensure!(a.byte(CTRL)? == 6, "sideband unavailable");
-        session.operate(cmd)
-    })();
+    Ok(())
+}
+
+pub fn run(a: &impl Aux, cmd: Command) -> Result<Option<String>> {
+    verify_idle(a)?;
+    let result = Session { aux: a, seq: 0 }.operate(cmd);
+    // Observe the original device even on failure. Never try to change its mode.
     finish(
         result,
-        session
-            .restore()
-            .context("could not verify MSTM_CTRL restoration"),
+        verify_idle(a).context("dock did not verify idle after operation"),
     )
 }
 
 // Independent allowlist at the IOKit boundary. No raw DPCD or arbitrary VCP writes.
 pub fn allowed_write(address: u32, data: &[u8]) -> bool {
     match address {
-        CTRL => matches!(data, [0] | [6]),
         ESI | IRQ => data == [0x10],
         REQ if (5..=15).contains(&data.len()) => {
             let body = &data[3..data.len() - 1];

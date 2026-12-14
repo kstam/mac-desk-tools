@@ -72,7 +72,7 @@ fn main() -> Result<()> {
     {
         let value = mac::execute(cmd)?;
         if cmd == Command::Test {
-            eprintln!("Verified brightness 100 -> 90 -> 100 and restored MSTM_CTRL to 0x00");
+            eprintln!("Verified brightness 100 -> 90 -> 100 with MSTM_CTRL unchanged at 0x00");
         }
         if let Some(value) = value {
             println!("{value}");
