@@ -1,5 +1,7 @@
 # Optional BetterDisplay integration
 
+For installation and one input shortcut on both Macs, follow the [quick setup](README.md#quick-setup).
+
 Check `"$HOME/.local/bin/wd25-ddc" --version` before enabling any control. Version 0.2.0 could briefly blank the screen on a read. Use 0.2.1 or later and check a single manual read before enabling callbacks. Leave polling off.
 
 Use Control Integration on the docked Dell profile. Start with the predefined **Hardware Brightness** control. The CLI runs once per action. No daemon is needed.
@@ -62,28 +64,6 @@ Under Configure Integration Controls, create separate **command** controls as ne
 | Toggle between the two Macs | `"$HOME/.local/bin/wd25-ddc" toggle input` |
 
 The command runs on the M4. Once the Dell routes the keyboard to another computer, a shortcut on that keyboard may no longer reach the M4. Use the M4's own keyboard or the monitor joystick to return. Selecting a sleeping Mac can leave the panel black until you wake it. The helper does not wake it or switch back. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
-
-## One shortcut for both Macs
-
-Use the same macOS shortcut on both Macs. The Mac receiving the keystroke checks for a direct Thunderbolt connection each time. If it finds the Dell, BetterDisplay selects DisplayPort (15). Otherwise, `wd25-ddc` verifies the dock and Dell before selecting Thunderbolt. You can move either cable between USB-C ports without changing the shortcut.
-
-This assumes one U4025QW, one Mac on Thunderbolt and the other on the WD25's DisplayPort output. In the Dell's KVM settings, assign the dock's USB upstream cable to DisplayPort so the keyboard follows the picture. Keep both Macs awake and eject shared USB drives before switching.
-
-1. On each Mac that may use either cable, install the helper as described [above](#prepare-a-stable-binary) and enable native DDC in BetterDisplay for the direct connection. You can skip the custom command controls for this shortcut.
-2. In Apple's Shortcuts app, create **Switch Dell Input**. Add **Run Shell Script**, select **/bin/zsh** and paste the following script. If prompted, allow running scripts in Shortcuts settings.
-
-   ```zsh
-   devices=$(/usr/sbin/system_profiler SPThunderboltDataType) || exit 1
-   if [[ "$devices" == *"Device Name: U4025QW"* ]]; then
-       /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay \
-           set '-name=DELL U4025QW' -ddc -vcp=inputSelect -value=15
-   else
-       "$HOME/.local/bin/wd25-ddc" set input thunderbolt
-   fi
-   ```
-
-3. On both Macs, clear any existing BetterDisplay binding for **Control–Option–Command–K**. In the shortcut's **Details → Add Keyboard Shortcut**, assign that combination. [Apple's shortcut instructions](https://support.apple.com/en-ie/guide/shortcuts-mac/-apd163eb9f95/mac) cover the keyboard binding.
-4. Press the shortcut once, wait for the picture and keyboard to move, then press it again on the same keyboard to switch back. If the keyboard stays behind, use the Dell joystick to return and check the USB mapping.
 
 ## Undo
 

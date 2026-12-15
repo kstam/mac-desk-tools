@@ -1,8 +1,35 @@
 # wd25-ddc
 
-Control a Dell U4025QW from an Apple silicon Mac through the Dell Pro Dock WD25. The Mac uses one USB-C cable for power, peripherals and video. The dock connects to the monitor over DisplayPort. Its separate USB data cable can stay mapped to DP for the monitor's KVM. The second laptop can stay connected directly.
+Control a Dell U4025QW through a Dell Pro Dock WD25 on Apple silicon.
 
-Keep DDC/CI enabled in the monitor's Others menu. Run the native arm64 binary on whichever Mac connects to the WD25. A Mac connected directly to the monitor over Thunderbolt can use native DDC in BetterDisplay.
+## Quick setup
+
+Connect one Mac directly over Thunderbolt and the other through the WD25 over DisplayPort. On the Dell, enable **Others → DDC/CI** and map the dock's USB upstream cable to DisplayPort in the KVM settings.
+
+**1. Install on both Macs.** With stable Rust and Xcode Command Line Tools installed, run from the repo root.
+
+```sh
+cargo install --locked --path . --root "$HOME/.local"
+"$HOME/.local/bin/wd25-ddc" --version
+```
+
+On the docked Mac, run `"$HOME/.local/bin/wd25-ddc" status` to verify the connection.
+
+**2. Configure BetterDisplay.** Install BetterDisplay in `/Applications`. On each Mac, enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control** when directly connected. Clear any existing **⌃⌥⌘K** binding. [Control Integration](BetterDisplay.md) is optional for brightness and volume.
+
+**3. Create the shortcut on both Macs.** In Apple Shortcuts, create **Switch Dell Input → Run Shell Script**, choose **/bin/zsh** and paste this script.
+
+```zsh
+devices=$(/usr/sbin/system_profiler SPThunderboltDataType) || exit 1
+if [[ "$devices" == *"Device Name: U4025QW"* ]]; then
+    /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay \
+        set '-name=DELL U4025QW' -ddc -vcp=inputSelect -value=15
+else
+    "$HOME/.local/bin/wd25-ddc" set input thunderbolt
+fi
+```
+
+In **Details → Add Keyboard Shortcut**, assign **⌃⌥⌘K** (Control–Option–Command–K). Wake both Macs and eject shared drives. Press once to switch, then again after the keyboard moves to switch back. Either cable can use any compatible USB-C port.
 
 ## Compatibility
 
@@ -91,7 +118,7 @@ wd25-ddc set volume 40
 
 The optional `wd25-ddc test brightness` requires a starting brightness of 100. It sets 90, checks it, then attempts to restore and verify 100 even if the first write reports an error. Do not unplug the dock, change inputs or put the Mac to sleep during a transaction. A disconnect, forced kill or driver failure can prevent cleanup. If recovery fails, reconnect the dock and check brightness using the monitor joystick.
 
-[BetterDisplay setup](BetterDisplay.md) covers the brightness slider and keys. You can also [use one keyboard shortcut on both Macs](BetterDisplay.md#one-shortcut-for-both-macs) to switch inputs from any USB-C port. Building and running the CLI leaves BetterDisplay preferences alone.
+[BetterDisplay setup](BetterDisplay.md) covers the brightness slider and keys. Building and running the CLI leaves BetterDisplay preferences alone.
 
 ## Transport and safeguards
 
