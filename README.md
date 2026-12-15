@@ -20,14 +20,21 @@ On the docked Mac, run `"$HOME/.local/bin/wd25-ddc" status` to verify the connec
 **3. Create the shortcut on both Macs.** In Apple Shortcuts, create **Switch Dell Input → Run Shell Script**, choose **/bin/zsh** and paste this script.
 
 ```zsh
-devices=$(/usr/sbin/system_profiler SPThunderboltDataType) || exit 1
-if [[ "$devices" == *"Device Name: U4025QW"* ]]; then
-    /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay \
-        set '-name=DELL U4025QW' -ddc -vcp=inputSelect -value=15
+#!/bin/zsh
+tb=$(/usr/sbin/system_profiler SPThunderboltDataType) || exit 1
+
+if [[ "$tb" == *U4025QW* ]]; then
+    exec /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay \
+        set '-productName=DELL U4025QW' -ddc -vcp=inputSelect -value=15
+elif /usr/sbin/ioreg -p IOUSB -w0 | /usr/bin/grep -qi 'Dell Pro Dock WD25'; then
+    exec "$HOME/.local/bin/wd25-ddc" set input thunderbolt
 else
-    "$HOME/.local/bin/wd25-ddc" set input thunderbolt
+    echo "No Dell U4025QW on Thunderbolt or WD25 dock detected." >&2
+    exit 1
 fi
 ```
+
+If the Thunderbolt device list includes `U4025QW`, BetterDisplay selects DisplayPort. Otherwise, the shortcut checks for `Dell Pro Dock WD25` on USB before asking the helper to select Thunderbolt. If neither matches, it exits without sending a command.
 
 In **Details → Add Keyboard Shortcut**, assign **⌃⌥⌘K** (Control–Option–Command–K). Wake both Macs and eject shared drives. Press once to switch, then again after the keyboard moves to switch back. Either cable can use any compatible USB-C port.
 
