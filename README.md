@@ -15,7 +15,15 @@ cargo install --locked --path . --root "$HOME/.local"
 
 On the docked Mac, run `"$HOME/.local/bin/wd25-ddc" status` to verify the connection.
 
-**2. Configure BetterDisplay.** Install BetterDisplay in `/Applications`. On each Mac, enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control** when directly connected. Clear any existing **⌃⌥⌘K** binding. [Control Integration](BetterDisplay.md) is optional for brightness and volume.
+**2. Configure BetterDisplay.** Install BetterDisplay in `/Applications`. On each Mac, enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control** when directly connected. Clear any existing **⌃⌥⌘K** binding.
+
+For optional [BetterDisplay controls through the WD25](BetterDisplay.md#automatic-setup), open BetterDisplay once with the Dell docked, then preview the setup on that Mac.
+
+```sh
+./scripts/setup-betterdisplay.sh --dry-run
+```
+
+If the preview shows changes you want, quit BetterDisplay, run `./scripts/setup-betterdisplay.sh --apply` and reopen the app. The shared input shortcut below works independently.
 
 **3. Create the shortcut on both Macs.** In Apple Shortcuts, create **Switch Dell Input → Run Shell Script**, choose **/bin/zsh** and paste this script.
 
