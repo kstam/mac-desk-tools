@@ -46,7 +46,10 @@ def active_edid():
 
 
 def dock_edid(usb, ports):
-    require(usb.count(b"Dell Pro Dock WD25@") == 1, "Expected one Dell Pro Dock WD25 on USB.")
+    require(
+        usb.count(b"Dell Pro Dock WD25@") == 1,
+        "Connect this Mac to one Dell Pro Dock WD25 with the Dell on DisplayPort, even for --dry-run.",
+    )
     active = [port for port in ports if port.get("Active")]
     require(len(active) == 1, "Expected one active DisplayPort connection.")
     port = active[0]
@@ -345,7 +348,13 @@ def setup(apply, uninstall, domain=DOMAIN, state=STATE):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="setup-betterdisplay.sh",
+        description=__doc__,
+        epilog="For installation, both --dry-run and --apply require this Mac to be connected "
+        "to the WD25 with the Dell on DisplayPort. Open BetterDisplay once while docked "
+        "to save the profile. Uninstall works while undocked.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Preview only (default)")
     mode.add_argument(

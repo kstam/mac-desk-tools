@@ -1,4 +1,4 @@
-"""Run with /usr/bin/python3 -B -m unittest discover -s scripts on macOS."""
+"""Run with /usr/bin/python3 -B -m unittest discover -s tests on macOS."""
 
 import base64
 import contextlib
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import setup_betterdisplay as bd
+from scripts import setup_betterdisplay as bd
 
 SUFFIX = "@Display:63"
 IDS = "storedIdentifiers" + SUFFIX

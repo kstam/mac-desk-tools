@@ -1,0 +1,23 @@
+{
+  "title": "Dell U4025QW input switching",
+  "rules": [
+    {
+      "description": "Switch Dell input (Control + Option + Command + K)",
+      "manipulators": [
+        {
+          "type": "basic",
+          "from": {
+            "key_code": "k",
+            "modifiers": {
+              "mandatory": ["control", "option", "command"],
+              "optional": ["caps_lock"]
+            }
+          },
+          "to": [
+            { "shell_command": "/bin/zsh \"$HOME/.local/bin/switch-dell-input\"" }
+          ]
+        }
+      ]
+    }
+  ]
+}

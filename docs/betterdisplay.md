@@ -1,12 +1,16 @@
 # Optional BetterDisplay integration
 
-For installation and one input shortcut on both Macs, follow the [quick setup](README.md#quick-setup).
+For installation and one input shortcut on both Macs, follow the [quick setup](../README.md#quick-setup).
 
 Use `wd25-ddc` 0.2.1 or later. Version 0.2.0 could briefly blank the screen during a read. Leave polling off.
 
 ## Automatic setup
 
-Run this once on each Mac you plan to use with the WD25, while that Mac is docked. Install the helper at `~/.local/bin/wd25-ddc` and open BetterDisplay with the Dell connected so it saves the display identity. Custom controls require BetterDisplay Pro. The script uses Python 3 from Xcode Command Line Tools and the preference layout observed in BetterDisplay 5.4.1. Check the preview after app updates because these preference keys are internal.
+**Both `--dry-run` and `--apply` require the Mac you're configuring to be connected to the WD25, with the Dell on the dock's DisplayPort output.** Run setup once per Mac you plan to dock. A Mac that always connects directly over Thunderbolt can skip this installer and use native BetterDisplay DDC.
+
+**Before docking**, you can install BetterDisplay, install the helper at `~/.local/bin/wd25-ddc` and create the shared keyboard shortcut. Custom controls require BetterDisplay Pro. The installer uses Python 3 from Xcode Command Line Tools and the preference layout observed in BetterDisplay 5.4.1. Check the preview after app updates because these preference keys are internal.
+
+**Once docked**, open BetterDisplay so it saves the docked display profile. Leave the Mac and Dell connected throughout setup. Run the preview from the repository root.
 
 ```sh
 ./scripts/setup-betterdisplay.sh --dry-run
@@ -24,6 +28,8 @@ Reopen BetterDisplay after verification. The installer reads the monitor to init
 
 ### Undo automatic setup
 
+You can preview and apply an uninstall while undocked. It uses the saved installation record and BetterDisplay profile.
+
 ```sh
 ./scripts/setup-betterdisplay.sh --uninstall --dry-run
 # Quit BetterDisplay before applying.
@@ -32,21 +38,11 @@ Reopen BetterDisplay after verification. The installer reads the monitor to init
 
 Reopen BetterDisplay afterward. Uninstall restores only preferences changed by the installer. It leaves an existing matching manual setup alone. If a managed action was edited or another display started using a shared definition, review the conflict before proceeding. The script manages one installation per user and keeps private backups under `~/Library/Application Support/wd25-ddc/betterdisplay/`. These contain app preferences and should stay local.
 
-For offline tests on macOS, run `/usr/bin/python3 -B -m unittest discover -s scripts -v`. The tests use temporary preferences and simulated monitor responses.
-
 ## Manual setup
 
-For individual controls, start with the predefined **Hardware Brightness** control on the docked Dell profile.
-
-### Prepare a stable binary
-
-From the project directory, build the release and copy it to a location that survives `cargo clean`. Check for an existing installation before replacing it.
+Use this option to configure individual controls. Follow the [installation instructions](../README.md#quick-setup) first. With this Mac on the WD25 and the Dell on DisplayPort, check the hardware brightness.
 
 ```sh
-cargo build --release --locked
-mkdir -p "$HOME/.local/bin"
-install -m 755 target/release/wd25-ddc "$HOME/.local/bin/wd25-ddc"
-"$HOME/.local/bin/wd25-ddc" --version
 "$HOME/.local/bin/wd25-ddc" get brightness
 ```
 
@@ -95,11 +91,11 @@ Under Configure Integration Controls, create separate **command** controls as ne
 | Show HDMI | `"$HOME/.local/bin/wd25-ddc" set input hdmi` |
 | Switch Input | `"$HOME/.local/bin/wd25-ddc" toggle input` |
 
-The command runs on the M4. Once the Dell routes the keyboard to another computer, a shortcut on that keyboard may no longer reach the M4. Use the M4's own keyboard or the monitor joystick to return. Selecting a sleeping Mac can leave the panel black until you wake it. The helper does not wake it or switch back. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
+These buttons run on the docked Mac. **Switch Input** reads the current source and toggles it. The [shared keyboard shortcut](shortcuts.md) selects the other connection directly. Eject shared drives first. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
 
 ### Undo manual setup
 
-Remove the shortcut binding on both Macs and restore any previous BetterDisplay binding. Disable any added controls, restore the recorded profile settings and check the desired brightness on the monitor. Wait for pending commands to finish before removing the binary.
+Disable the controls you added, restore the recorded profile settings and check the brightness on the monitor. Keep the helper installed if the shared keyboard shortcut still uses it.
 
 [BetterDisplay Control Integration guide](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/control-integration/) · [Device Control Settings](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/settings/)
 

@@ -1,0 +1,12 @@
+#!/bin/zsh
+tb=$(/usr/sbin/system_profiler SPThunderboltDataType) || exit 1
+
+if [[ "$tb" == *U4025QW* ]]; then
+    exec /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay \
+        set '-productName=DELL U4025QW' -ddc -vcp=inputSelect -value=15
+elif /usr/sbin/ioreg -p IOUSB -w0 | /usr/bin/grep -qi 'Dell Pro Dock WD25'; then
+    exec "$HOME/.local/bin/wd25-ddc" set input thunderbolt
+else
+    echo "No Dell U4025QW on Thunderbolt or WD25 dock detected." >&2
+    exit 1
+fi
