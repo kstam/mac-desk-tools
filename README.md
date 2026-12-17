@@ -22,7 +22,15 @@ If Homebrew’s `rustup` is outside your PATH, run `export PATH="$(brew --prefix
 
 For the two-Mac setup, install [BetterDisplay](https://betterdisplay.pro/) in `/Applications` on each Mac that may connect directly. If you swap cables, install both tools on both Macs.
 
-[Set up the shared shortcut](docs/shortcuts.md) on **both Macs**. Choose Karabiner-Elements for lock-screen use or Apple Shortcuts for unlocked sessions. We’ve verified switching from a locked Thunderbolt Mac to the WD25. The reverse direction from a locked Mac still needs testing.
+For **⌃⌥⌘K** on the lock screen, [install Karabiner-Elements and approve its setup prompts](docs/shortcuts.md#karabiner-elements-for-locked-sessions) on **both Macs**. Select the desired profile, then preview the rule on each Mac. No dock is needed.
+
+```sh
+./scripts/setup-karabiner.sh --dry-run
+```
+
+If the preview shows the changes you want, run `./scripts/setup-karabiner.sh --apply`.
+
+For unlocked sessions you can use [Apple Shortcuts](docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) instead. Switching from a locked Thunderbolt Mac to the WD25 was verified. The reverse direction from a locked Mac still needs testing.
 
 ### 2. Connect the Dell
 

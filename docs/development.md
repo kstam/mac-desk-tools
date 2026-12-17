@@ -7,13 +7,13 @@
 | [src/main.rs](../src/main.rs) and [controls.rs](../src/controls.rs) | CLI parsing, supported values and names |
 | [src/mac.rs](../src/mac.rs) | Apple silicon IOKit calls, service selection, locking and signal handling |
 | [src/protocol.rs](../src/protocol.rs) and [protocol/](../src/protocol/) | DisplayPort sideband, DDC/CI, capabilities and simulated dock tests |
-| [scripts/](../scripts/) | Shared input shortcut and BetterDisplay installer |
+| [scripts/](../scripts/) | Shared input shortcut and installers for Karabiner and BetterDisplay |
 | [config/](../config/) | Importable Karabiner rule |
 | [tests/](../tests/) | Integration script tests |
 
 ## Offline checks
 
-Run these from the repository root on macOS. The Rust tests use wire vectors and a simulated dock. The installer tests use temporary preferences and simulated monitor responses. The shortcut tests use stand-ins for system tools and both input commands.
+Run these from the repository root on macOS. The Rust tests use wire vectors and a simulated dock. The Karabiner tests use disposable home directories. The BetterDisplay tests use temporary preferences and simulated monitor responses. The shortcut tests use stand-ins for system tools and both input commands.
 
 ```sh
 cargo fmt --check
