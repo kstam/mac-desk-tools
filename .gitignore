@@ -1,2 +1,6 @@
-/target
+/target/
+/wd25-ddc/target/
+/chordrunner/build/
 .DS_Store
+__pycache__/
+*.py[cod]

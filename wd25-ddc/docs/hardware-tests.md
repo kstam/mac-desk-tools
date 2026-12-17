@@ -1,10 +1,6 @@
 # Hardware test notes
 
-These results describe specific tests with a Dell U4025QW and WD25. For day-to-day use, follow the [quick setup](../README.md#quick-setup) and [command reference](controls.md).
-
-## Locked keyboard shortcut, 2026-12-16
-
-On an M4 Max connected directly over Thunderbolt, the Apple Shortcuts hotkey did not fire at the lock screen. A Karabiner-Elements 17 rule ran a read-only BetterDisplay connection query while locked. With **⌃⌥⌘K** mapped to the switching script, the Dell switched to the WD25 and the shared USB devices left the Mac. The shortcut on the other locked Mac failed to switch back. A locked round trip with Karabiner on both Macs remains unverified.
+These results describe specific tests with a Dell U4025QW and WD25. For day-to-day use, follow the [installation guide](../README.md#install) and [command reference](controls.md).
 
 ## WD25 helper 0.2.2
 

@@ -349,7 +349,7 @@ def setup(apply, uninstall, domain=DOMAIN, state=STATE):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="setup-betterdisplay.sh",
+        prog="betterdisplay.sh",
         description=__doc__,
         epilog="For installation, both --dry-run and --apply require this Mac to be connected "
         "to the WD25 with the Dell on DisplayPort. Open BetterDisplay once while docked "

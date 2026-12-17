@@ -1,6 +1,5 @@
-"""Exercise the Karabiner command and switch script against temporary executables."""
+"""Exercise the switch executable against temporary display tools."""
 
-import json
 import shlex
 import subprocess
 import tempfile
@@ -24,7 +23,7 @@ class SwitchTests(unittest.TestCase):
         local.mkdir(parents=True)
 
         # Redirect the absolute system paths in a private copy. Never call a live display controller.
-        script = (ROOT / "scripts/switch-dell-input").read_text()
+        script = (ROOT / "switch-dell-input").read_text()
         recorder = 'printf "%s\\n" "${0##*/}" "$@" >> "$HOME/calls"'
         for path, body in {
             "/usr/sbin/system_profiler": 'echo "$TB"; exit "$STATUS"',
@@ -38,20 +37,13 @@ class SwitchTests(unittest.TestCase):
             self.assertIn(path, script)
             if not path.startswith("$HOME"):
                 script = script.replace(path, shlex.quote(str(fake)))
-        (local / "switch-dell-input").write_text(script)
-
-        config = json.loads((ROOT / "config/karabiner-switch-dell-input.json").read_text())
-        (rule,) = config["rules"]
-        (manipulator,) = rule["manipulators"]
-        self.assertEqual(manipulator["from"]["key_code"], "k")
-        self.assertCountEqual(manipulator["from"]["modifiers"]["mandatory"], ["control", "option", "command"])
-        (action,) = manipulator["to"]
-        self.command = action["shell_command"]
-        self.assertEqual(self.command, '/bin/zsh "$HOME/.local/bin/switch-dell-input"')
+        self.script = local / "switch-dell-input"
+        self.script.write_text(script)
+        self.script.chmod(0o700)
 
     def route(self, tb="", usb="", status=0):
         result = subprocess.run(
-            ["/bin/sh", "-c", self.command],
+            [self.script],
             env={"HOME": str(self.home), "TB": tb, "USB": usb, "STATUS": str(status)},
             capture_output=True,
             text=True,

@@ -1,6 +1,6 @@
 # Optional BetterDisplay integration
 
-For installation and one input shortcut on both Macs, follow the [quick setup](../README.md#quick-setup).
+Check the [connection requirements](../README.md#requirements) first. Run commands from the setup directory containing `betterdisplay.sh`.
 
 Use `wd25-ddc` 0.2.1 or later. Version 0.2.0 could briefly blank the screen during a read. Leave polling off.
 
@@ -10,18 +10,18 @@ Use `wd25-ddc` 0.2.1 or later. Version 0.2.0 could briefly blank the screen duri
 
 **Before docking**, you can install BetterDisplay, install the helper at `~/.local/bin/wd25-ddc` and create the shared keyboard shortcut. Custom controls require BetterDisplay Pro. The installer uses Python 3 from Xcode Command Line Tools and the preference layout observed in BetterDisplay 5.4.1. Check the preview after app updates because these preference keys are internal.
 
-**Once docked**, open BetterDisplay so it saves the docked display profile. Leave the Mac and Dell connected throughout setup. Run the preview from the repository root.
+**Once docked**, open BetterDisplay so it saves the docked display profile. Leave the Mac and Dell connected throughout setup. Run the preview from the setup directory.
 
 ```sh
-./scripts/setup-betterdisplay.sh --dry-run
+./betterdisplay.sh --dry-run
 ```
 
 The preview is also the default. It checks the helper version, USB dock, active DisplayPort branch and the Dell's full EDID in macOS's IORegistry. It sends no monitor commands and writes no preferences or backups. The EDID must match one saved profile. A direct Thunderbolt connection, multiple active DisplayPort paths or a shared profile will stop setup.
 
-**If the preview reports zero changes, you're done.** Otherwise review the profile and proposed changes, quit BetterDisplay, keep the cables connected and run the following from the repository root.
+**If the preview reports zero changes, you're done.** Otherwise review the profile and proposed changes, quit BetterDisplay, keep the cables connected and run the following from the setup directory.
 
 ```sh
-./scripts/setup-betterdisplay.sh --apply
+./betterdisplay.sh --apply
 ```
 
 Reopen BetterDisplay after verification. The installer reads the monitor to initialize new sliders for brightness, contrast, volume and sharpness. It adds **Show WD25**, **Show Thunderbolt** and **Switch Input**. It enables Control Integration and disables native DDC, Combined Brightness and software adjustments on this profile. Visible brightness can change on relaunch if software dimming was active. The script leaves other display profiles and keyboard bindings alone. BetterDisplay remembers the controls for that profile. No background service is installed.
@@ -31,16 +31,16 @@ Reopen BetterDisplay after verification. The installer reads the monitor to init
 You can preview and apply an uninstall while undocked. It uses the saved installation record and BetterDisplay profile.
 
 ```sh
-./scripts/setup-betterdisplay.sh --uninstall --dry-run
+./betterdisplay.sh --uninstall --dry-run
 # Quit BetterDisplay before applying.
-./scripts/setup-betterdisplay.sh --uninstall --apply
+./betterdisplay.sh --uninstall --apply
 ```
 
 Reopen BetterDisplay afterward. Uninstall restores only preferences changed by the installer. It leaves an existing matching manual setup alone. If a managed action was edited or another display started using a shared definition, review the conflict before proceeding. The script manages one installation per user and keeps private backups under `~/Library/Application Support/wd25-ddc/betterdisplay/`. These contain app preferences and should stay local.
 
 ## Manual setup
 
-Use this option to configure individual controls. Follow the [installation instructions](../README.md#quick-setup) first. With this Mac on the WD25 and the Dell on DisplayPort, check the hardware brightness.
+Use this option to configure individual controls. With this Mac on the WD25 and the Dell on DisplayPort, check the hardware brightness.
 
 ```sh
 "$HOME/.local/bin/wd25-ddc" get brightness

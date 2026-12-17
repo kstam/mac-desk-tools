@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import setup_betterdisplay as bd
+import betterdisplay as bd
 
 SUFFIX = "@Display:63"
 IDS = "storedIdentifiers" + SUFFIX

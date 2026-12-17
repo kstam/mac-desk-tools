@@ -1,6 +1,6 @@
 # WD25 command reference
 
-Run these commands on the Mac connected through the WD25, even when the Dell shows the other computer. For direct Thunderbolt, use [BetterDisplay and the shared shortcut](shortcuts.md). Follow the [installation instructions](../README.md#quick-setup) first.
+Run these commands on the Mac connected through the WD25, even when the Dell shows the other computer. For direct Thunderbolt, use native DDC in BetterDisplay. Follow the [installation instructions](../README.md#install) first.
 
 ## Check the connection
 
