@@ -6,16 +6,25 @@ final class Runner: NSObject, Receiver {
     private var last = -Double.infinity
 
     private let report: (String) -> Void
+    private let lockFile: URL
 
-    init(_ settings: Settings, report: @escaping (String) -> Void) {
+    init(_ settings: Settings, lockFile: URL = RecordingLock.file,
+         report: @escaping (String) -> Void) {
+        self.lockFile = lockFile
         self.settings = settings
         self.report = report
     }
 
-    func trigger() {
+    func trigger(at timestamp: UInt64) {
         DispatchQueue.main.async {
             let now = ProcessInfo.processInfo.systemUptime
             guard getuid() != 0, geteuid() != 0, self.running == nil, now - self.last > 1 else { return }
+            let permit: FileHandle
+            do {
+                guard let lock = try RecordingLock.permit(timestamp, at: self.lockFile) else { return }
+                permit = lock
+            } catch { self.report(String(describing: error)); return }
+            defer { try? permit.close() }
             let task = Process()
             task.executableURL = URL(fileURLWithPath: self.settings.script)
             task.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser

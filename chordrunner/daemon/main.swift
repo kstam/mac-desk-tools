@@ -35,8 +35,8 @@ final class Listener: NSObject, NSXPCListenerDelegate, Detector {
             self.keyboard?.stop()
             if self.active !== peer { self.active?.invalidate() }
             self.active = peer
-            let keyboard = Keyboard(shortcut, owner: self.owner) { [weak peer] in
-                (peer?.remoteObjectProxy as? Receiver)?.trigger()
+            let keyboard = Keyboard(shortcut, owner: self.owner) { [weak peer] timestamp in
+                (peer?.remoteObjectProxy as? Receiver)?.trigger(at: timestamp)
             }
             self.keyboard = keyboard
             let result = keyboard.start()

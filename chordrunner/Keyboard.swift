@@ -6,11 +6,11 @@ import SystemConfiguration
 final class Keyboard {
     let shortcut: Shortcut
     let owner: uid_t
-    let matched: () -> Void
+    let matched: (UInt64) -> Void
     let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
     var states: [ObjectIdentifier: Shortcut.State] = [:]
 
-    init(_ shortcut: Shortcut, owner: uid_t, matched: @escaping () -> Void) {
+    init(_ shortcut: Shortcut, owner: uid_t, matched: @escaping (UInt64) -> Void) {
         self.shortcut = shortcut
         self.owner = owner
         self.matched = matched
@@ -51,7 +51,7 @@ final class Keyboard {
                                      down: IOHIDValueGetIntegerValue(value) != 0) == true else { return }
         var uid: uid_t = 0
         guard SCDynamicStoreCopyConsoleUser(nil, &uid, nil) != nil, uid == owner else { return }
-        matched()
+        matched(IOHIDValueGetTimeStamp(value))
     }
 
     func stop() {

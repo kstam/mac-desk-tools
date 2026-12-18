@@ -1,7 +1,6 @@
 import SwiftUI
 import Carbon.HIToolbox
 
-@main
 struct ChordRunnerApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {

@@ -42,7 +42,7 @@ final class Editor: ObservableObject {
     private var original: Data?
     private var baseline = Settings(shortcut: "", script: "")
     private var monitor: Any?
-    private var pause: Pipe?
+    private var pause: FileHandle?
     private var draft: Settings { Settings(shortcut: chord, script: path) }
     var canSave: Bool { !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty && (draft != baseline || !online) }
 
@@ -100,39 +100,17 @@ final class Editor: ObservableObject {
     func record() {
         guard !busy && !recording else { return }
         NSApp.activate(ignoringOtherApps: true)
-        // The subprocess restores the agent on EOF, including if this app quits.
-        let task = Control.process(["pause-for-recording"])
-        let input = Pipe(), output = Pipe()
-        task.standardInput = input
-        task.standardOutput = output
-        task.standardError = FileHandle.nullDevice
-        do { try task.run() } catch { self.error = error.localizedDescription; return }
-        pause = input
-        busy = true
+        do { pause = try RecordingLock.begin() }
+        catch { self.error = String(describing: error); return }
         error = nil
         saved = false
         online = false
-        status = "Pausing…"
-        Task { [self] in
-            let ready = await Task.detached { output.fileHandleForReading.readData(ofLength: 1) }.value
-            if ready == Data([1]), pause != nil {
-                busy = false
-                recording = true
-                status = "Paused"
-                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    guard let self, self.recording else { return event }
-                    if !event.isARepeat { self.accept(Int(event.keyCode), event.modifierFlags) }
-                    return nil
-                }
-            } else {
-                cancel()
-                if ready.isEmpty { error = "Couldn’t pause the listener. Try again." }
-            }
-            let code = await Task.detached { task.waitUntilExit(); return task.terminationStatus }.value
-            if recording { cancel() }
-            busy = false
-            if code != 0 && !ready.isEmpty { error = "The listener didn’t resume. Press Save to restart it." }
-            await refresh()
+        recording = true
+        status = "Paused"
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.recording else { return event }
+            if !event.isARepeat { self.accept(Int(event.keyCode), event.modifierFlags) }
+            return nil
         }
     }
 
@@ -147,14 +125,15 @@ final class Editor: ObservableObject {
     }
 
     func cancel() {
-        guard let pipe = pause else { return }
+        guard let lock = pause else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         pause = nil
-        busy = true
         recording = false
         if !conflict { error = nil }
         status = "Resuming…"
-        try? pipe.fileHandleForWriting.close()
+        do { try RecordingLock.finish(lock) }
+        catch { self.error = String(describing: error) }
+        Task { await refresh() }
     }
 }

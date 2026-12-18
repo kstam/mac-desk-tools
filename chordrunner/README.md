@@ -4,7 +4,7 @@ ChordRunner runs one executable when you press a shortcut on a supported USB Mag
 
 ## Install
 
-Use macOS 14 or later with current Xcode Command Line Tools (`xcode-select --install`), an account that can write to `/Applications` and administrator approval. Run all commands in this README from the **ChordRunner directory** containing `build.sh`, as the login user who will own the shortcut.
+You need macOS 14 or later, current Xcode Command Line Tools (`xcode-select --install`) and administrator approval. Run all commands in this README from the **ChordRunner directory** containing `build.sh`, as the login user who will own the shortcut.
 
 Connect the keyboard to this Mac over USB. If you use a KVM, select this Mac first. Run the read-only check.
 
@@ -20,7 +20,11 @@ Close any app with exclusive access to the keyboard. The installer builds and si
 ./bin/chordrunner install
 ```
 
-In **System Settings → Privacy & Security → Input Monitoring**, enable **ChordRunnerHelper**. If needed, add `/Library/Application Support/ChordRunner/ChordRunnerHelper.app`. Check this permission after a rebuild or reinstall. The settings window and script runner do not need Input Monitoring. ChordRunner uses no Accessibility grant or virtual keyboard driver.
+In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. The login agent and keyboard helper are registered by the installed app with `SMAppService`. The helper requires administrator approval. If installation stops at the approval message, approve it and continue with `configure`. Do not rerun `install`. You do not need to add the settings app to Open at Login.
+
+In **System Settings → Privacy & Security → Input Monitoring**, enable **ChordRunnerHelper**. If needed, use **⌘⇧G** in the file picker to add `/Applications/ChordRunner.app/Contents/Helpers/ChordRunnerHelper.app`. Check this permission after a rebuild or reinstall. The settings window and script runner do not need Input Monitoring. ChordRunner uses no Accessibility grant or virtual keyboard driver.
+
+The default local build uses an ad hoc signature. Apple requires notarization for apps containing launch daemons. Registration can fail on a Mac that rejects this build. The installer reports the error and does not create legacy jobs. Set `CHORDRUNNER_SIGN_IDENTITY` to sign with a local identity instead. Signing alone does not notarize the app.
 
 ## Test the shortcut
 
@@ -32,7 +36,7 @@ Press **⌃⌥⌘J** once, then run `./bin/chordrunner status`. Look for **Last 
 
 ## In Applications
 
-Open **ChordRunner**. Click the shortcut and wait for **Paused** before pressing your new combination. Escape cancels recording. The previous shortcut resumes when recording ends and stays active until you save. If the app still shows **Stopped** after recording, click **Save** to restart the listener.
+Open **ChordRunner**. Click the shortcut and wait for **Paused** before pressing your new combination. Escape cancels recording. While recording, the agent blocks launches and discards any match from the recording session that arrives late. The previous shortcut resumes when recording ends and stays active until you save. If the app still shows **Stopped** after recording, click **Save** to restart the listener.
 
 Click **Choose…** to pick an executable, or paste its full path into **Script**. Click **Save** and look for **Listening**. Closing this window leaves the shortcut working. The settings window needs no Input Monitoring permission.
 
@@ -58,13 +62,13 @@ Quit ChordRunner. Use the uninstaller bundled with the installed app so the help
 
 You can also run `./bin/chordrunner uninstall` from the source that installed it. Cancelling the administrator prompt leaves the listener and permission unchanged. After approval, the uninstaller stops both jobs, resets the helper’s Input Monitoring permission and removes the installed binaries and settings app. It keeps your settings and script.
 
-If removal stops because the helper directory contains an unexpected file, inspect the file and move it aside before retrying. If macOS cannot reset the permission, remove **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. After installing a new build, approve its helper and configure both settings again.
+If removal stops because the app bundle contains an unexpected file, inspect the file and move it aside before retrying. If macOS cannot reset the permission, remove **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. After installing a new build, approve its helper and configure both settings again.
 
 ## Scope
 
-The detector runs as root and subscribes to the chosen key and modifier keys on wired Apple Magic Keyboards with USB vendor 1452 and product 615. Key matching is per device. The Input Monitoring permission is broader than this filter. The detector never receives the script path. It sends a match over XPC to a separate runner for the installing account. Each side checks the other executable's code signature. The runner suppresses repeats, concurrent invocations and triggers within one second of the previous launch. It records only status and exit information.
+The detector runs as root and subscribes to the chosen key and modifier keys on wired Apple Magic Keyboards with USB vendor 1452 and product 615. Key matching is per device. The Input Monitoring permission is broader than this filter. The detector never receives the script path. For each match it sends only the event timestamp over XPC to a separate runner for the installing account. Each side checks the other executable's code signature. The runner suppresses repeats, concurrent invocations and triggers within one second of the previous launch. The agent records status and exit information. The editor saves the boot identifier and the time recording stopped in `~/.config/chordrunner/recording.lock` so the agent can discard delayed matches.
 
-The detector is a launchd system service. The agent starts at login after configuration. It works in a signed-in session. FileVault startup, sleep and the logged-out screen are unsupported. Only one login account per Mac is supported.
+The app contains both executables in `Contents/Helpers` and the service definitions in `Contents/Library/LaunchAgents` and `Contents/Library/LaunchDaemons`. The detector is a launchd system service. The agent starts at login after configuration. It works in a signed-in session. FileVault startup, sleep and the logged-out screen are unsupported. Only one login account per Mac is supported.
 
 ## Build and test
 

@@ -12,12 +12,20 @@ do {
         try Settings(shortcut: args[1], script: args[2]).save(Settings.file)
         exit(0)
     }
-    let settings = try Settings.read(Settings.file)
-    guard args == ["run"] else { throw Failure("Expected run or configure SHORTCUT SCRIPT") }
-    let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+    // ServiceManagement can supply a relative argv[0]. Look up the running
+    // binary itself, independent of launchd's arguments and working directory.
+    var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(getpid(), &path, UInt32(path.count)) > 0 else {
+        throw Failure("Cannot locate ChordRunnerAgent")
+    }
+    let root = URL(fileURLWithPath: String(cString: path)).deletingLastPathComponent()
     let app = root.appendingPathComponent("ChordRunnerHelper.app")
+    let peer = try requirement(for: app)
+    if args == ["verify-peer"] { exit(0) }
+    guard args.isEmpty else { throw Failure("Expected no arguments or configure SHORTCUT SCRIPT") }
+    let settings = try Settings.read(Settings.file)
     let connection = NSXPCConnection(machServiceName: service, options: .privileged)
-    connection.setCodeSigningRequirement(try requirement(for: app))
+    connection.setCodeSigningRequirement(peer)
     connection.exportedObject = Runner(settings, report: report)
     connection.exportedInterface = NSXPCInterface(with: Receiver.self)
     connection.remoteObjectInterface = NSXPCInterface(with: Detector.self)
@@ -35,7 +43,7 @@ do {
     }
     withExtendedLifetime(connection) { dispatchMain() }
 } catch {
-    if args == ["run"] { report(String(describing: error)) }
+    if args.isEmpty { report(String(describing: error)) }
     fputs("\(error)\n", stderr)
     exit(1)
 }

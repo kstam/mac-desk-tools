@@ -5,6 +5,7 @@
 <key>CFBundleName</key><string>ChordRunnerHelper</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>CFBundleIconFile</key><string>ChordRunner.icns</string>
 <key>LSUIElement</key><true/>
 <key>NSInputMonitoringUsageDescription</key><string>Detect the configured shortcut on the shared USB Magic Keyboard.</string>
 </dict></plist>

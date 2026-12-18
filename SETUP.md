@@ -55,7 +55,7 @@ ChordRunner requires macOS 14 or later and uses a system helper with Input Monit
 ./chordrunner/bin/chordrunner install
 ```
 
-Approve the macOS administrator prompt, then enable **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. Start with a harmless command.
+Approve the macOS administrator prompt. Allow **ChordRunner** under **System Settings → General → Login Items & Extensions → App Background Activity**, then enable **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. Start with a harmless command.
 
 ```sh
 ./chordrunner/bin/chordrunner configure ctrl+opt+cmd+j /usr/bin/true
