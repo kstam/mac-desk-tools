@@ -51,8 +51,7 @@ if geteuid() != 0 {
     if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
     exit(CGPreflightListenEventAccess() ? 0 : 1)
 }
-let args = CommandLine.arguments
-guard args.count == 2, let uid = uid_t(args[1]), uid >= 501 else { exit(1) }
+guard CommandLine.arguments.count == 1, let uid = Owner.read() else { exit(1) }
 let agent = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ChordRunnerAgent")
 let delegate = Listener(owner: uid)
 let listener = NSXPCListener(machServiceName: service)

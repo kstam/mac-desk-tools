@@ -49,7 +49,7 @@ Connect the USB Magic Keyboard to the Mac you’re setting up. Check that ChordR
 
 For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) and continue to step 4.
 
-ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. If a previous version is installed, [remove it first](chordrunner/README.md#remove).
+ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates). You can also [install from a signed disk image](chordrunner/README.md#from-a-disk-image) instead of building ChordRunner on this Mac.
 
 ```sh
 ./chordrunner/bin/chordrunner install

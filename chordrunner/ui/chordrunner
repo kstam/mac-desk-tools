@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep the installed command path stable without requiring developer tools.
+exec "$(/usr/bin/dirname "$0")/../MacOS/ChordRunner" --cli "$@"

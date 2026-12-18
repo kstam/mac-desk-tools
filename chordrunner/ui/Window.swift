@@ -5,7 +5,7 @@ struct ChordRunnerApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {
         Window("ChordRunner", id: "settings") {
-            SettingsWindow()
+            LaunchWindow()
         }
         .windowResizability(.contentSize)
         .commands { CommandGroup(replacing: .newItem) {} }

@@ -1,50 +1,15 @@
 #!/usr/bin/python3 -I
 """Manage ChordRunner’s shortcut and script. Only installation and removal need admin access."""
 import argparse
-import hashlib
 import os
 from pathlib import Path
 import platform
 import plistlib
-import shlex
 import subprocess
 import sys
-import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "build"
-WINDOW = Path("/Applications/ChordRunner.app")
-SETTINGS_ID = "local.chordrunner.settings"
-DEST = WINDOW / "Contents/Helpers"
-CONTROL = WINDOW / "Contents/MacOS/ChordRunner"
-APP = DEST / "ChordRunnerHelper.app"
-HELPER = APP / "Contents/MacOS/ChordRunnerHelper"
-RUNNER = DEST / "ChordRunnerAgent"
-SERVICE = "local.chordrunner.helper"
-AGENT = "local.chordrunner.login-agent"
-SYSTEM = WINDOW / f"Contents/Library/LaunchDaemons/{SERVICE}.plist"
-USER = WINDOW / f"Contents/Library/LaunchAgents/{AGENT}.plist"
-FOLDER = Path.home() / ".config/chordrunner"
-STATUS = FOLDER / "status"
-UID = os.getuid()
-GUI = f"gui/{UID}"
-JOB = f"{GUI}/{AGENT}"
-
-# Explicit manifest shared by installation, verification and removal.
-FILES = {
-    "Contents/MacOS/ChordRunner": "755",
-    "Contents/Info.plist": "644",
-    "Contents/Resources/ChordRunner.icns": "644",
-    "Contents/Resources/chordrunner": "755",
-    "Contents/_CodeSignature/CodeResources": "644",
-    str(USER.relative_to(WINDOW)): "644",
-    str(SYSTEM.relative_to(WINDOW)): "644",
-    str(RUNNER.relative_to(WINDOW)): "755",
-    str(HELPER.relative_to(WINDOW)): "755",
-    **{str((APP / "Contents" / item).relative_to(WINDOW)): "644"
-       for item in ("Info.plist", "_CodeSignature/CodeResources", "Resources/ChordRunner.icns")},
-}
-DIRS = sorted({str(d) for name in FILES for d in Path(name).parents if d != Path(".")})
+INSTALLED = Path("/Applications/ChordRunner.app/Contents/Resources/chordrunner")
 
 
 def supported_keyboard(device):
@@ -68,194 +33,27 @@ def check():
           "This does not test Input Monitoring or exclusive access.")
 
 
-def verify_job(path, label, executable, arguments):
-    if path.is_symlink() or not path.is_file():
-        sys.exit(f"Missing or unexpected service at {path}.")
-    job = plistlib.loads(path.read_bytes())
-    if (job.get("Label") != label or job.get("ProgramArguments") != arguments
-            or job.get("BundleProgram") != str(executable.relative_to(WINDOW)) or "Program" in job):
-        sys.exit(f"Unexpected service or another installation account at {path}.")
-
-
-def verify_installation():
-    if WINDOW.is_symlink() or not WINDOW.is_dir():
-        sys.exit("Install ChordRunner first.")
-    for name in [*DIRS, *FILES]:
-        path = WINDOW / name
-        if path.is_symlink() or not (path.is_file() if name in FILES else path.is_dir()):
-            sys.exit(f"Unexpected installation path: {path}")
-    info = plistlib.loads((WINDOW / "Contents/Info.plist").read_bytes())
-    if info.get("CFBundleIdentifier") != SETTINGS_ID:
-        sys.exit("Unexpected settings app.")
-    verify_job(SYSTEM, SERVICE, HELPER, [HELPER.name, str(UID)])
-    verify_job(USER, AGENT, RUNNER, None)
-    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", WINDOW], check=True)
-
-
-def admin(script, prompt):
-    # The script and the native prompt are data arguments, never AppleScript source.
-    source = """on run argv
-        do shell script (item 1 of argv) with administrator privileges with prompt (item 2 of argv)
-    end run"""
-    subprocess.run(["/usr/bin/osascript", "-e", source, "set -eu\numask 022\n" + script, prompt],
-                   check=True)
-
-
-def loaded(job):
-    return subprocess.run(["/bin/launchctl", "print", job], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode == 0
-
-
-def running(job):
-    # A registered KeepAlive job can still be waiting to restart after a crash.
-    result = subprocess.run(["/bin/launchctl", "print", job], capture_output=True, text=True)
-    return result.returncode == 0 and any(
-        line.startswith("\tpid = ") and line.split()[-1].isdigit()
-        for line in result.stdout.splitlines())
-
-
-def service(kind, action):
-    return subprocess.check_output([CONTROL, "--service", kind, action], text=True).strip()
-
-
-def enable(kind):
-    state = service(kind, "register")
-    if state == "approval":
-        sys.exit("Allow ChordRunner in System Settings → General → Login Items & Extensions, then retry.")
-    if state != "enabled":
-        sys.exit(f"ChordRunner {kind} is {state}. Check the installed bundle.")
-
-
-def copy_bundle():
-    """Recreate the signed files in an empty root-owned directory."""
-    commands = ["/bin/mkdir -p " + shlex.join(DIRS)]
-    for name, mode in FILES.items():
-        path = BUILD / WINDOW.name / name
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        commands.append(f"""/bin/cat {shlex.quote(str(path))} > {name}
-/bin/chmod {mode} {name}
-actual=$(/usr/bin/shasum -a 256 {name})
-test "${{actual%% *}}" = {digest}""")
-    return "\n".join(commands)
-
-
-def install_commands(destination):
-    # Keep the bundle private until every copied file and signature is verified.
-    return f"""dest={shlex.quote(str(destination))}
-/bin/mkdir -m 700 "$dest"
-cd "$dest"
-cleanup() {{
-    /bin/rm -f {shlex.join(FILES)}
-    /bin/rmdir {shlex.join(reversed(DIRS))} "$dest" 2>/dev/null || true
-}}
-trap cleanup EXIT
-{copy_bundle()}
-/usr/bin/codesign --verify --deep --strict "$dest"
-/bin/chmod 755 "$dest"
-trap - EXIT"""
-
-
-def install():
-    for path in (Path("/Library/LaunchDaemons") / SYSTEM.name,
-                 Path.home() / "Library/LaunchAgents/local.chordrunner.agent.plist"):
-        if os.path.lexists(path):
-            sys.exit(f"Remove the previous installation first: {path}")
-    if os.path.lexists(WINDOW) or loaded(JOB) or loaded("system/" + SERVICE):
-        sys.exit("Existing installation found. Use configure or uninstall first.")
-    subprocess.run([ROOT / "build.sh"], check=True)
-    admin(install_commands(WINDOW), "Install the ChordRunner app with its keyboard helper and login agent.")
-    verify_installation()
-    print("Installed ChordRunner. Run configure after approving background activity and Input Monitoring.", flush=True)
-    subprocess.run(["/usr/bin/open", APP], check=True)
-    enable("helper")
-
-
-def configure(shortcut, script):
-    verify_installation()
-    enable("helper")
-    subprocess.run([RUNNER, "configure", shortcut, script], check=True)
-    STATUS.unlink(missing_ok=True)
-    restart = loaded(JOB)
-    enable("agent")
-    if restart:
-        subprocess.run(["/bin/launchctl", "kickstart", "-k", JOB], check=True)
-    for _ in range(60):
-        time.sleep(0.25)
-        status = STATUS.read_text().strip() if STATUS.exists() else ""
-        if status.startswith("Listening") and running(JOB) and running("system/" + SERVICE):
-            print(status)
-            return
-    if status.startswith("Listening"):
-        sys.exit("Listener exited during configuration.")
-    sys.exit(status or "Agent did not report ready.")
-
-
-def uninstall():
-    verify_installation()
-    for child in WINDOW.rglob("*"):
-        name = str(child.relative_to(WINDOW))
-        if child.name == ".DS_Store" and child.is_file() and not child.is_symlink():
-            continue
-        if name not in DIRS and name not in FILES:
-            sys.exit(f"Unexpected file: {child}. Move it aside first.")
-    # Ask before unregistering either service. Run ServiceManagement as the
-    # installing login user, including when another admin approves removal.
-    user = f"/bin/launchctl asuser {UID} /usr/bin/sudo -n -H -u '#{UID}'"
-    app = shlex.quote(str(CONTROL))
-    checks = "\n".join(f"test ! -L {d}" for d in DIRS)
-    metadata = [str(Path(d) / ".DS_Store") for d in DIRS + ["."]]
-    command = f"""dest={shlex.quote(str(WINDOW))}
-test ! -L "$dest"
-cd "$dest"
-{checks}
-/usr/bin/codesign --verify --deep --strict "$dest"
-{user} {app} --service agent unregister
-{user} {app} --service helper unregister
-{user} /usr/bin/tccutil reset ListenEvent {SERVICE} || echo 'Remove ChordRunnerHelper from Input Monitoring.'
-/bin/rm -f {shlex.join(list(FILES) + metadata)}
-/bin/rmdir {shlex.join(reversed(DIRS))} "$dest"
-"""
-    admin(command, "Remove ChordRunner and its services. Your settings and script will be kept.")
-    STATUS.unlink(missing_ok=True)
-
-
 def main():
-    if UID < 501 or os.geteuid() != UID:
+    if os.getuid() < 501 or os.geteuid() != os.getuid():
         sys.exit("Run as your normal login user.")
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="action", required=True)
-    for name, help_text in (
-        ("check", "check macOS, Swift and the connected USB keyboard without installing"),
-        ("install", "build and install ChordRunner and its helper"),
-        ("uninstall", "remove ChordRunner and its helper, keeping your settings and script"),
-        ("status", "show the current listener status and saved configuration"),
-    ):
-        sub.add_parser(name, help=help_text)
-    config = sub.add_parser("configure", help="set the shortcut and executable path")
+    for action in ("check", "install", "update", "status", "uninstall"):
+        sub.add_parser(action)
+    config = sub.add_parser("configure")
     config.add_argument("shortcut")
     config.add_argument("script")
     args = cli.parse_args()
     if args.action == "check":
         check()
-    elif args.action == "configure":
-        configure(args.shortcut, args.script)
-    elif args.action == "install":
-        install()
-    elif args.action == "uninstall":
-        uninstall()
-    else:
-        verify_installation()
-        for kind in ("helper", "agent"):
-            state = service(kind, "status")
-            if state != "enabled":
-                sys.exit(f"Stopped. ChordRunner {kind}: {state}")
-        if not running(JOB) or not running("system/" + SERVICE) or not STATUS.is_file():
-            sys.exit("Stopped")
-        status = STATUS.read_text().strip()
-        if not status.startswith("Listening"):
-            sys.exit(status or "Stopped")
-        print(status)
-        print((FOLDER / "config.json").read_text())
+        return
+    control = INSTALLED
+    if args.action in ("install", "update"):
+        subprocess.run([ROOT / "build.sh"], check=True)
+        control = ROOT / "build" / "ChordRunner.app/Contents/Resources/chordrunner"
+    if not control.is_file():
+        sys.exit("Install ChordRunner first.")
+    os.execv(control, [str(control), *sys.argv[1:]])
 
 
 if __name__ == "__main__":

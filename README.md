@@ -4,6 +4,8 @@ Control a Dell U4025QW through a Dell Pro Dock WD25 on Apple silicon, or switch 
 
 **[Set up two Macs with one monitor →](SETUP.md)**
 
+For ChordRunner alone, download the Apple silicon DMG from [GitHub Releases](https://github.com/kstam/wd25-ddc/releases) and follow the [Finder installation guide](chordrunner/README.md#from-a-disk-image). The development build is signed and unnotarized.
+
 ## Build from source
 
 On each Mac, install Xcode Command Line Tools with `xcode-select --install` if needed, then clone the repository.
