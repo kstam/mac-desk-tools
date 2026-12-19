@@ -145,6 +145,17 @@ enum SetupTests {
         precondition(corrected.script == "/usr/bin/true" && model.saved && model.launchFailed)
         await model.repair()
         precondition(model.online && model.testMessage == nil && repairs == 3 && saves == 6)
+
+        // If approval outlasts the automatic wait, the still-failed job
+        // must not disable the Save action that resumes setup.
+        saveFailure = "Allow ChordRunner in Login Items & Extensions, then click Save."
+        await model.save(test: true)
+        listener = failed
+        await model.refresh()
+        precondition(model.launchFailed && model.canSave && model.error == saveFailure)
+        saveFailure = nil
+        await model.save()
+        precondition(model.online && repairs == 3 && model.error == nil)
         print("Input Monitoring, listener recovery and shortcut test checks passed")
     }
 }

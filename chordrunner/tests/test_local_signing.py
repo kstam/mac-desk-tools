@@ -11,6 +11,7 @@ class LocalSigningTests(unittest.TestCase):
         module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "local_signing.py"))
         self.setup = module["setup"]
         self.pinned = module["pinned"]
+        self.resolve = module["resolve"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.pin = Path(folder.name) / "config/signing-identity"
@@ -24,6 +25,13 @@ class LocalSigningTests(unittest.TestCase):
         quiet = patch("builtins.print")
         quiet.start()
         self.addCleanup(quiet.stop)
+
+    def test_installer_build_never_silently_selects_ad_hoc_signing(self):
+        with self.assertRaisesRegex(SystemExit, "setup-signing"):
+            self.resolve()
+        self.assertFalse(self.pin.exists())
+        self.setup(None)
+        self.assertEqual(self.resolve(), self.key)
 
     def test_setup_is_explicit_and_reuses_pinned_certificate(self):
         self.assertIsNone(self.pinned())

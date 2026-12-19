@@ -38,7 +38,9 @@ private final class Uninstaller: ObservableObject {
         let prompt = NSAlert()
         prompt.messageText = "Uninstall ChordRunner?"
         prompt.informativeText = """
-        ChordRunner will quit and open macOS Installer. Approving removal stops the shortcut, removes the app and requests removal of the helper’s Input Monitoring permission.
+        ChordRunner will quit and open the removal package. In macOS Installer, click “Install” to uninstall ChordRunner.
+
+        This stops the shortcut, removes the app and requests a reset of the helper’s Input Monitoring permission.
 
         Your saved settings and script will be kept. Unsaved edits will be lost.
         """

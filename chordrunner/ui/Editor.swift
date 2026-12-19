@@ -38,7 +38,7 @@ final class Editor: ObservableObject {
     var launchFailed: Bool { detail.hasPrefix(ListenerJobs.failurePrefix) }
     var canSave: Bool {
         !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty &&
-            (draft != baseline || (!online && !launchFailed))
+            (draft != baseline || (!online && (!launchFailed || error?.hasPrefix("Allow ChordRunner in Login Items") == true)))
     }
 
     var inputDenied: Bool { detail.hasPrefix(KeyboardStatus.denied) }
@@ -182,7 +182,7 @@ final class Editor: ObservableObject {
         revision += 1
         error = nil
         detail = ""
-        status = "Applying…"
+        status = "Starting listener…"
         online = false
         testing = false
         let submitted = draft

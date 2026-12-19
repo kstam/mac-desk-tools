@@ -4,12 +4,20 @@ import Foundation
 // fields. A scheduled spawn, an idle on-demand helper or a previous exit
 // alone is not evidence that registration needs repair.
 struct ListenerJobs {
+    enum Service { case agent, helper }
+    struct PendingUpdate: Equatable {
+        let service: Service
+        let id: UUID
+    }
+
     static let failurePrefix = "macOS could not launch "
     let agentLoaded: Bool
     let agentPID: Int32?
     let running: Bool
     let helperFailed: Bool
     let failure: String?
+    let pendingUpdate: PendingUpdate?
+    let retried: Bool
 
     init(agent: String?, helper: String?) {
         agentLoaded = agent != nil
@@ -19,7 +27,18 @@ struct ListenerJobs {
         running = agentPID != nil && detector.pid != nil
         let helperFailure = detector.failure("the keyboard helper")
         helperFailed = helperFailure != nil
-        failure = login.failure("the login agent") ?? helperFailure
+        let agentFailure = login.failure("the login agent")
+        failure = agentFailure ?? helperFailure
+        let failed = agentFailure != nil ? login : detector
+        // launchd asks for a new lightweight code requirement on its NEXT
+        // spawn. Re-registering before then can reuse the obsolete BTM item.
+        if failure != nil, failed.needsUpdate,
+           let id = UUID(uuidString: String(failed.field("BTM uuid") ?? "")) {
+            pendingUpdate = PendingUpdate(service: agentFailure != nil ? .agent : .helper, id: id)
+        } else {
+            pendingUpdate = nil
+        }
+        retried = (Int(failed.field("runs") ?? "") ?? 0) >= 2
     }
 
     private struct Job {
@@ -34,6 +53,12 @@ struct ListenerJobs {
         var pid: Int32? {
             guard let value = Int32(field("pid") ?? ""), value > 0 else { return nil }
             return value
+        }
+
+        var needsUpdate: Bool {
+            field("properties")?.split(separator: "|").contains {
+                $0.trimmingCharacters(in: .whitespaces) == "needs LWCR update"
+            } == true
         }
 
         func failure(_ name: String) -> String? {

@@ -16,6 +16,8 @@ POLICY = BUILD / "InstallerPolicy"
 RESOURCES = ROOT / "installer"
 INSTALL = "Install ChordRunner.pkg"
 REMOVE = "Remove ChordRunner.pkg"
+REMOVE_TITLE = "ChordRunner Uninstaller — “Install” removes the app"
+REMOVE_PAGES = RESOURCES / "removal"
 
 
 def output(*args):
@@ -53,22 +55,28 @@ def preflight_script():
     return "var candidate = " + json.dumps(candidate) + ";\n" + (RESOURCES / "preflight.js").read_text()
 
 
-def wrap_install_package(component, pkg, signing):
-    # A component's preinstall stderr only reaches the Installer log. Use a
-    # distribution check so the GUI can explain incomplete copies up front.
+def wrap_package(component, pkg, signing):
     distribution = component.parent / "Distribution"
     subprocess.run(["/usr/bin/productbuild", "--synthesize", "--package", component, distribution], check=True)
     document = ET.parse(distribution)
     root = document.getroot()
-    root.find("options").set("require-scripts", "true")
     root.find("options").set("hostArchitectures", os.uname().machine)
-    ET.SubElement(root, "title").text = "ChordRunner"
     ET.SubElement(root, "domains", enable_anywhere="false", enable_currentUserHome="false",
                   enable_localSystem="true")
-    ET.SubElement(root, "script").text = preflight_script()
-    ET.SubElement(root, "installation-check", script="checkChordRunner()")
-    document.write(distribution, encoding="utf-8", xml_declaration=True)
     args = ["/usr/bin/productbuild", "--distribution", distribution, "--package-path", component.parent]
+    if pkg.name == INSTALL:
+        # A component's preinstall stderr only reaches the Installer log.
+        root.find("options").set("require-scripts", "true")
+        ET.SubElement(root, "title").text = "ChordRunner"
+        ET.SubElement(root, "script").text = preflight_script()
+        ET.SubElement(root, "installation-check", script="checkChordRunner()")
+    else:
+        # macOS labels the authorization button "Install" even for removal.
+        ET.SubElement(root, "title").text = REMOVE_TITLE
+        for page in ("welcome", "conclusion"):
+            ET.SubElement(root, page, file=page + ".rtf", **{"mime-type": "text/rtf"})
+        args.extend(["--resources", REMOVE_PAGES])
+    document.write(distribution, encoding="utf-8", xml_declaration=True)
     if signing:
         args.extend(["--sign", signing, "--timestamp"])
     subprocess.run([*args, pkg], check=True)
@@ -80,14 +88,22 @@ def verify_package(pkg, destination, scripts, identifier, version, team):
         require(any("1. Developer ID Installer:" in line and f"({team})" in line for line in report.splitlines()),
                 "A matching Developer ID Installer signature is required.")
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, destination], check=True)
+    distribution = ET.parse(destination / "Distribution")
     if pkg.name == INSTALL:
-        distribution = ET.parse(destination / "Distribution")
         require(distribution.find("installation-check").get("script") == "checkChordRunner()"
                 and distribution.findtext("script").strip() == preflight_script().strip(),
                 "Missing installation recovery check.")
         destination = destination / "ChordRunner.pkg"
         require((destination / "Scripts" / REMOVE).read_bytes() == (pkg.parent / REMOVE).read_bytes(),
                 "The install package must include the matching uninstaller.")
+    else:
+        require(distribution.findtext("title") == REMOVE_TITLE, "Missing removal title.")
+        for page in ("welcome", "conclusion"):
+            filename = page + ".rtf"
+            require(distribution.find(page).get("file") == filename
+                    and (destination / "Resources" / filename).read_bytes() == (REMOVE_PAGES / filename).read_bytes(),
+                    f"Missing removal {page} page.")
+        destination = destination / "Uninstall.pkg"
     info = ET.parse(destination / "PackageInfo").getroot()
     require(info.get("identifier") == identifier and info.get("version") == version, "Wrong package metadata.")
     subprocess.run(["/usr/bin/diff", "-qr", scripts, destination / "Scripts"], check=True)
@@ -145,10 +161,9 @@ def build_packages(destination, signing=None, local=False):
             if signing:
                 args.extend(["--sign", signing, "--timestamp"])
             pkg = destination / name
-            component = temp / "ChordRunner.pkg" if name == INSTALL else pkg
+            component = temp / ("ChordRunner.pkg" if name == INSTALL else "Uninstall.pkg")
             subprocess.run([*args, component], check=True)
-            if name == INSTALL:
-                wrap_install_package(component, pkg, signing)
+            wrap_package(component, pkg, signing)
             verify_package(pkg, temp / (suffix + "-expanded"), scripts, identifier, version, team)
         if local:
             # Check the exact receipt on the build Mac without opening Installer.

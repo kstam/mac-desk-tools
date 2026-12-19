@@ -17,6 +17,7 @@ enum ManagementTests {
         try testRemovalPackage(root, receipt: Receipt.forBundle(source))
         try testLifecycle(root)
         try testLaunchRepair(root)
+        try testRegistrationRefresh(root)
         try testActivation(root)
         try testInputAccess(root)
         try testRefresh(root, source)
@@ -72,25 +73,40 @@ enum ManagementTests {
             rejects("Cannot confirm") { try removal(1, 113) }
             rejects("Cannot confirm") { try removal(113, 9) }
             // Exercise the exact session handoff with disposable replies only.
-            var replies: [(Int32, String)] = [(0, "services-stopped"), (1, "session unavailable"),
-                                               (0, ""), (0, "services-stopped-reset-failed")]
-            let session = Command { args in
-                precondition(args == ["/bin/launchctl", "asuser", String(uid), "/usr/bin/sudo",
-                                      "-n", "-H", "-u", "#\(uid)", "--",
-                                      "/Applications/ChordRunner.app/Contents/MacOS/ChordRunner",
-                                      "--cli", "prepare-removal"])
-                return replies.removeFirst()
-            }
-            func prepare() throws -> RemovalResult {
+            let prefix = ["/bin/launchctl", "asuser", String(uid), "/usr/bin/sudo",
+                          "-n", "-H", "-u", "#\(uid)", "--"]
+            let cli = prefix + ["/Applications/ChordRunner.app/Contents/MacOS/ChordRunner", "--cli"]
+            func prepare(_ initial: (Int32, String), confirm: (Int32, String)? = nil) throws {
+                var calls = [cli + ["prepare-removal"]]
+                if confirm != nil { calls.append(cli + ["confirm-removal"]) }
+                let session = Command { args in
+                    precondition(args == calls.removeFirst())
+                    return args.last == "confirm-removal" ? confirm! : initial
+                }
+                defer { precondition(calls.isEmpty) }
                 try policy.prepareRemoval(owner: uid, previous: value, existing: value, command: session)
             }
-            let success = try prepare()
-            precondition(success == .stopped)
-            rejects("session unavailable") { _ = try prepare() }
-            rejects("did not confirm") { _ = try prepare() }
-            let reminder = try prepare()
-            precondition(reminder == .resetFailed)
-            precondition(replies.isEmpty)
+            try prepare((0, "services-stopped"))
+            rejects("session unavailable") { try prepare((1, "session unavailable")) }
+            rejects("did not confirm") { try prepare((0, "")) }
+            rejects("did not confirm") { try prepare((0, "unexpected")) }
+            rejects("denied") { try prepare((9, "denied")) }
+            if uid == 501 {
+                try prepare((9, ""), confirm: (0, "services-stopped"))
+                try prepare((-SIGKILL, ""), confirm: (0, "services-stopped"))
+                rejects("still running") { try prepare((9, ""), confirm: (1, "still running")) }
+                rejects("did not confirm") { try prepare((9, ""), confirm: (0, "")) }
+                rejects("signal 9") { try prepare((9, ""), confirm: (-SIGKILL, "")) }
+            }
+            func reset(_ code: Int32) throws {
+                try policy.resetInputMonitoring(command: Command { args in
+                    precondition(args == prefix + ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+                    return (code, "")
+                })
+            }
+            try reset(0)
+            rejects("exit 9") { try reset(9) }
+            rejects("signal 9") { try reset(-SIGKILL) }
             let unused = Command { _ in fatalError("Check owner and receipt before querying services") }
             rejects("matching") { _ = try other.prepareRemoval(owner: uid, previous: value, existing: value, command: unused) }
             rejects("matching") { _ = try policy.prepareRemoval(owner: uid, previous: old, existing: value, command: unused) }
@@ -243,7 +259,7 @@ enum ManagementTests {
         precondition(FileManager.default.fileExists(atPath: status.path))
         states = ["helper": "unregistered", "agent": "unregistered"]
         missing = 1
-        rejects("Cannot confirm") { _ = try control.uninstall(forInstaller: true) }
+        rejects("Cannot confirm") { _ = try control.prepareRemoval() }
         precondition(!calls.contains { $0.contains("reset") })
         precondition(FileManager.default.fileExists(atPath: status.path))
         missing = 113
@@ -254,14 +270,36 @@ enum ManagementTests {
         precondition(calls.contains { $0.suffix(2) == ["helper", "unregister"] })
         precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
         calls.removeAll()
-        let reply = try control.uninstall(forInstaller: true)
+        let reply = try control.prepareRemoval()
         precondition(reply == "services-stopped")
         precondition(calls[0].suffix(2) == ["agent", "unregister"])
         precondition(calls.contains { $0.suffix(2) == ["helper", "unregister"] })
-        precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        precondition(!calls.contains { $0.contains("reset") })
+        // Reproduce an interruption after unregister. Only confirm the two
+        // registrations and jobs, and finish clearing stale session state.
+        calls.removeAll()
+        write()
+        let activated = folder.appendingPathComponent("activated")
+        try Data().write(to: activated)
+        loaded = true
+        rejects("still stopping") { _ = try control.prepareRemoval(confirmOnly: true) }
+        loaded = false
+        missing = 1
+        rejects("Cannot confirm") { _ = try control.prepareRemoval(confirmOnly: true) }
+        missing = 113
+        states["helper"] = "enabled"
+        rejects("still stopping") { _ = try control.prepareRemoval(confirmOnly: true) }
+        precondition(FileManager.default.fileExists(atPath: status.path))
+        precondition(FileManager.default.fileExists(atPath: activated.path))
+        states["helper"] = "unregistered"
+        let confirmed = try control.prepareRemoval(confirmOnly: true)
+        precondition(confirmed == "services-stopped")
+        precondition(!FileManager.default.fileExists(atPath: status.path))
+        precondition(!FileManager.default.fileExists(atPath: activated.path))
+        precondition(!calls.contains { $0.contains("unregister") || $0.contains("reset") })
         resetCode = 1
-        let failedReset = try control.uninstall(forInstaller: true)
-        precondition(failedReset == RemovalResult.resetFailed.rawValue)
+        let failedReset = try control.uninstall()
+        precondition(failedReset.contains("Input Monitoring"))
         write()
         for state in ["approval", "missing", "unregistered"] {
             calls.removeAll()
@@ -411,6 +449,120 @@ enum ManagementTests {
         states["agent"] = "approval"
         rejects("approval") { _ = try control.repair() }
         precondition(actions.isEmpty)
+    }
+
+    static func testRegistrationRefresh(_ folder: URL) throws {
+        let config = folder.appendingPathComponent("config.json")
+        let settings = Settings(shortcut: "ctrl+opt+cmd+k", script: "/usr/bin/true")
+        try settings.save(config)
+        var control = Management(folder: folder)
+        let status = control.statusFile
+        defer {
+            try? FileManager.default.removeItem(at: status)
+            try? FileManager.default.removeItem(at: config)
+        }
+        let agent = control.agentJob
+        let id = UUID()
+        func stale(_ runs: Int, _ uuid: UUID = id) -> String {
+            let exit = runs > 1 ? "\tlast exit code = 78: EX_CONFIG\n" : ""
+            return "job = {\n\tBTM uuid = \(uuid)\n\truns = \(runs)\n\(exit)\tjob state = spawn failed\n" +
+                "\tproperties = partial import | resolve program | needs LWCR update | has LWCR\n}"
+        }
+        let running = "job = {\n\tpid = 123\n\tjob state = running\n}"
+        let idle = "job = {\n\tjob state = uninitialized\n}"
+        let nested = stale(2).replacingOccurrences(of: "\tproperties", with: "\t\tproperties")
+        precondition(ListenerJobs(agent: nested, helper: idle).pendingUpdate == nil)
+        precondition(ListenerJobs(agent: stale(2) + "\n\tpid = 123", helper: idle).pendingUpdate == nil)
+        var jobs = ["helper": idle]
+        var actions = [String]()
+        var ticks = 0
+        var launches = 0
+        var persistent = false
+        var approval = false
+        var onStatus: () -> Void = {}
+        control.command = Command { args in
+            if args[1] == "print" {
+                guard let job = jobs[args[2] == agent ? "agent" : "helper"] else { return (113, "") }
+                return (0, job)
+            }
+            precondition(args[1] == "--service")
+            let kind = args[2], action = args[3]
+            if action == "status" {
+                onStatus()
+                if approval { return (0, "approval") }
+                return (0, jobs[kind] == nil ? "unregistered" : "enabled")
+            }
+            actions.append("\(kind) \(action)")
+            if action == "unregister" {
+                precondition(ticks >= 40 && !approval)
+                jobs[kind] = nil
+            } else if kind == "helper" {
+                precondition(jobs.isEmpty)
+                jobs[kind] = idle
+            } else {
+                ticks = 0
+                launches += 1
+                if persistent || launches == 1 {
+                    jobs["agent"] = stale(1)
+                } else if launches == 2 {
+                    jobs = ["agent": running, "helper": stale(1)]
+                    try Data("123\nConnecting\n".utf8).write(to: status)
+                } else {
+                    jobs = ["agent": running, "helper": running]
+                    try Data("123\nListening\n".utf8).write(to: status)
+                }
+            }
+            return (0, "enabled")
+        }
+        // Reproduce the two separate invalidations. The first failed spawn
+        // has no exit code. BTM briefly needs approval on the second job.
+        control.pause = {
+            ticks += 1
+            if ticks == 40 {
+                let helper = launches == 2
+                jobs[helper ? "helper" : "agent"] = stale(2)
+                approval = helper
+            }
+            if ticks == 48 { approval = false }
+        }
+        let result = try control.startAgent()
+        let cycle = ["agent unregister", "helper unregister", "helper register", "agent register"]
+        precondition(result == "Listening\n" && actions == ["agent register"] + cycle + cycle)
+        let saved = try Settings.read(config)
+        precondition(saved == settings)
+
+        // A repeat failure of the same service must not cause a repair loop.
+        actions = []
+        persistent = true
+        jobs = ["helper": idle]
+        rejects("login agent") { _ = try control.startAgent() }
+        precondition(actions == ["agent register"] + cycle)
+        actions = []
+        jobs["agent"] = stale(2)
+        control.pause = {}
+        rejects("login agent") { _ = try control.status() }
+        rejects("login agent") { _ = try control.startAgent(register: false) }
+        approval = true
+        rejects("Login Items") { _ = try control.startAgent() }
+        approval = false
+        onStatus = { jobs["agent"] = stale(2, UUID()) }
+        rejects("login agent") { _ = try control.startAgent() }
+        onStatus = {}
+        jobs["agent"] = stale(1)
+        rejects("login agent") { _ = try control.startAgent() }
+        precondition(actions.isEmpty)
+
+        // A transient failure clears itself while launchd is retrying.
+        jobs = ["helper": idle]
+        control.pause = {
+            ticks += 1
+            if ticks == 40 {
+                jobs = ["agent": running, "helper": running]
+                try! Data("123\nListening\n".utf8).write(to: status)
+            }
+        }
+        let automatic = try control.startAgent()
+        precondition(automatic == "Listening\n" && actions == ["agent register"])
     }
 
     static func testRefresh(_ folder: URL, _ source: Layout) throws {

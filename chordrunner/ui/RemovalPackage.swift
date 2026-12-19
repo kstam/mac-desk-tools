@@ -1,14 +1,10 @@
 import CryptoKit
 import Foundation
 
-enum RemovalResult: String {
-    case stopped = "services-stopped"
-    case resetFailed = "services-stopped-reset-failed"
-}
-
 // Keep the matching package outside the signed app. Its scripts contain the
 // receipt of the finished app, so it cannot be a resource inside that app.
 struct RemovalPackage {
+    static let stopped = "services-stopped"
     static let installed = RemovalPackage(directory: URL(fileURLWithPath: "/private/var/db/local.chordrunner"))
     static let name = "Remove ChordRunner.pkg"
     let directory: URL

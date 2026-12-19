@@ -52,7 +52,6 @@ xcrun swiftc -target "$target" -parse-as-library -warnings-as-errors -O Shortcut
 xcrun swift Icon.swift "$out/ChordRunner.iconset"
 iconutil -c icns "$out/ChordRunner.iconset" -o "$app/Contents/Resources/ChordRunner.icns"
 install -m 644 "$app/Contents/Resources/ChordRunner.icns" "$helper/Contents/Resources/ChordRunner.icns"
-/usr/bin/python3 -IB package.py "$app"
 install -m 755 ui/chordrunner "$app/Contents/Resources/chordrunner"
 install -m 644 ui/Info.plist "$app/Contents/Info.plist"
 install -m 644 daemon/Info.plist "$helper/Contents/Info.plist"
@@ -60,6 +59,8 @@ xcrun swiftc -target "$target" -warnings-as-errors -O Command.swift Shortcut.swi
 codesign --force --options runtime --identifier local.chordrunner.installer-policy --sign "$identity" "$out/InstallerPolicy"
 codesign --force --options runtime --sign "$identity" "$helper"
 codesign --force --options runtime --identifier local.chordrunner.login-agent --sign "$identity" "$agent"
+# Bind each launch definition to the signed service before sealing the app.
+/usr/bin/python3 -IB package.py "$app"
 codesign --force --options runtime --sign "$identity" "$app"
 for item in "$out/InstallerPolicy" "$helper" "$agent" "$app"; do
     codesign --verify --strict "$item"

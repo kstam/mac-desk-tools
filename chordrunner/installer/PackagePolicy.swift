@@ -39,18 +39,31 @@ struct PackagePolicy {
         }
     }
 
+    // asuser selects the login bootstrap. sudo drops root credentials.
+    private var loginCommand: [String] {
+        ["/bin/launchctl", "asuser", String(uid), "/usr/bin/sudo", "-n", "-H", "-u", "#\(uid)", "--"]
+    }
+
     func prepareRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?,
-                        command: Command) throws -> RemovalResult {
+                        command: Command) throws {
         try checkRemovalIdentity(owner: owner, previous: previous, existing: existing)
-        // asuser selects the login bootstrap. It does not drop root credentials.
-        // Run only the verified installed executable as the original user.
-        let reply = try command("/bin/launchctl", "asuser", String(uid),
-                                "/usr/bin/sudo", "-n", "-H", "-u", "#\(uid)", "--",
-                                Layout.installed.path(Layout.control), "--cli", "prepare-removal")
-        guard let result = RemovalResult(rawValue: reply) else {
-            throw Failure("The login session did not confirm service removal.")
+        let cli = loginCommand + [Layout.installed.path(Layout.control), "--cli"]
+        var (code, reply) = try command.run(cli + ["prepare-removal"])
+        // Build 15 lost the login session's reply with status 9 after both jobs
+        // disappeared. Require a fresh, positive confirmation in that session.
+        if reply.isEmpty && (code == 9 || code == -SIGKILL) {
+            fputs("ChordRunner: prepare-removal returned no reply (\(Command.reason(code))). Checking services again.\n", stderr)
+            (code, reply) = try command.run(cli + ["confirm-removal"])
         }
-        return result
+        guard code == 0, reply == RemovalPackage.stopped else {
+            throw Failure("The login session did not confirm service removal (\(Command.reason(code))). \(reply)")
+        }
+    }
+
+    // Keep permission cleanup outside the app's service confirmation process.
+    func resetInputMonitoring(command: Command) throws {
+        let (code, _) = try command.run(loginCommand + ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        guard code == 0 else { throw Failure("Input Monitoring reset failed (\(Command.reason(code))).") }
     }
 
     func checkRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?, command: Command) throws {

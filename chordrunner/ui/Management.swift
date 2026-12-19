@@ -66,9 +66,20 @@ struct Management {
     }
 
     func startAgent(register: Bool = true) throws -> String {
+        var refreshed = Set<ListenerJobs.Service>()
+        func snapshot() throws -> ListenerJobs? {
+            if !register { return try checkJobs() }
+            return try startupJobs(refreshed: &refreshed)
+        }
+        while true {
+            if let result = try startOnce(register: register, snapshot: snapshot) { return result }
+        }
+    }
+
+    private func startOnce(register: Bool, snapshot: () throws -> ListenerJobs?) throws -> String? {
         // Invalidate the last test even if launchd rejects this attempt.
         try clearStatus()
-        let previous = try checkJobs()
+        guard let previous = try snapshot() else { return nil }
         if register { try enable("agent") }
         if previous.agentLoaded { try command("/bin/launchctl", "kickstart", "-k", agentJob) }
         var last = ""
@@ -78,7 +89,7 @@ struct Management {
             // Poll launchd once per second while waiting for the XPC reply.
             let connecting = report == nil || report?.text == "Connecting\n"
             if connecting && !attempt.isMultiple(of: 4) { continue }
-            let snapshot = try checkJobs()
+            guard let snapshot = try snapshot() else { return nil }
             // The outgoing agent can still write after clearStatus().
             guard let report, report.pid != previous.agentPID,
                   snapshot.agentPID == nil || report.pid == snapshot.agentPID else { continue }
@@ -180,7 +191,8 @@ struct Management {
             try RemovalPackage.installed.verify(for: receipt)
             return RemovalPackage.installed.url.path
         }
-        if args == ["prepare-removal"] { return try uninstall(forInstaller: true) }
+        if args == ["prepare-removal"] { return try prepareRemoval() }
+        if args == ["confirm-removal"] { return try prepareRemoval(confirmOnly: true) }
         if args == ["uninstall"] { return try uninstall() }
         if args.count == 3 && args.first == "configure" {
             guard try prepareServices(receipt, allowSetup: true) == "ready" else {

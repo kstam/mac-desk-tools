@@ -10,7 +10,7 @@ Use macOS 14 or later. The 1.5 package workflow needs an administrator to approv
 
 These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
-1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.3-16-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.5-18-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
 2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
 3. Open **ChordRunner** from **Applications**. On first use click **Continue**, then follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
 4. Eject the image. The app keeps its matching uninstaller on this Mac. You can also keep the DMG as a backup.
@@ -49,7 +49,7 @@ For repeatable local updates, run these commands from the ChordRunner directory.
 
 **Build** runs the tests and keeps **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It leaves Installer and services alone. The identity signs the app and its executables. Both test packages remain unsigned and must stay on the build Mac. Double-click **Install ChordRunner.pkg** yourself in Finder and follow the [setup steps](#from-a-disk-image) from step 3.
 
-Skipping setup on an unconfigured Mac uses ad hoc signing. The signing identity can change on each rebuild, preventing in-place updates. An explicit `CHORDRUNNER_SIGN_IDENTITY` overrides the saved selection. These settings do not replace the Developer ID requirements for release packages.
+Starting with 1.5.5, `--local-test` asks you to run signing setup if there’s no saved identity. It never creates a key during a build. An explicit `CHORDRUNNER_SIGN_IDENTITY` overrides the saved selection. Only use `-` for deliberate ad hoc tests. Ad hoc signing can leave macOS expecting a previous build’s code hash after removal. Plain `./build.sh` still works without signing setup. Release packages require Developer ID.
 
 ### Permissions
 
@@ -60,6 +60,8 @@ Skipping setup on an unconfigured Mac uses ad hoc signing. The signing identity 
 If the setting is locked, or the keyboard still reports **0xe00002e2** after approval, contact your administrator. The error means the keyboard could not be opened with the current permissions. The app cannot determine which policy caused it. The settings window and script runner need no Input Monitoring grant.
 
 ### If macOS cannot launch a service
+
+After saving or updating, wait for **Listening**. If macOS requests Login Items approval, grant it and return to ChordRunner. When macOS reports a stale launch requirement, ChordRunner waits for the system to retry. If the same job still fails and both services are enabled, ChordRunner refreshes the registrations once for that failing service. The login agent and keyboard helper can each need this step. Checking status never triggers a refresh.
 
 If ChordRunner shows **Launch failed**, note which service failed and the exit code. Choose **Repair Listener**, or run `./bin/chordrunner repair` from the ChordRunner directory. This uses your saved shortcut and script. It leaves unsaved edits and Input Monitoring permissions alone.
 
@@ -106,6 +108,8 @@ Quit ChordRunner, open the new **Install ChordRunner.pkg** and reopen the app af
 
 For local tests, the build checks the installed app against its owner and receipt. A successful build can still report an incompatible upgrade. Read the result before opening the package.
 
+Each launch definition includes the code directory hash of its signed executable. This makes a changed service visible in the job configuration even when the label and path stay the same. The build checks both hashes against the signed app. macOS still enforces launch requirements and user approval.
+
 Before administrator approval, Installer checks the build number and the signing requirements of the embedded helper and agent. It explains how to migrate if these requirements change. The privileged installer checks the complete receipt, including the main executable, and rejects changed executables with a reused build number. It verifies delivery before saving the new receipt. Setup refreshes registered services in the user's session and leaves Input Monitoring alone. After an interruption, review the settings and click **Save** if the listener is stopped.
 
 If Installer finds an app without an owner record or receipt, it shows the path before replacement. If this is your own abandoned copy with no registered services, quit it and move it aside in Finder before reopening the package. Leave settings, scripts and protected records in place. On managed Macs or if the records disagree, ask your administrator to review it first.
@@ -119,11 +123,14 @@ The installer records the login ID in `/private/var/db/local.chordrunner.owner` 
 ### ChordRunner 1.5.2 and later
 
 1. Sign in with the account that set up ChordRunner. Open **ChordRunner** in Applications and choose **ChordRunner → Uninstall ChordRunner…**. This also works from the permission screens.
-2. Click **Open Installer**. ChordRunner quits. Approve removal in macOS Installer. Cancelling before approval leaves the services and permissions unchanged.
+2. Click **Open Installer**. ChordRunner quits.
+3. In **Remove ChordRunner.pkg**, click **Continue**, then **Install** on the Installation Type screen. macOS uses the **Install** button to run the uninstaller. Approving removes ChordRunner. Cancelling before approval leaves the services and permissions unchanged.
 
 If the app cannot open its local uninstaller, quit ChordRunner and double-click **Remove ChordRunner.pkg** from the same build. Both routes preserve your settings and script.
 
-Installation keeps the matching package in `/private/var/db/local.chordrunner/`. After approval, Installer checks the account and build, runs the verified app as the original user to unregister both services and request an Input Monitoring reset, then checks that both jobs have stopped before deleting the app, removal package and protected records. If **ChordRunnerHelper** remains in **System Settings → Privacy & Security → Input Monitoring**, remove it there.
+Installation keeps the matching package in `/private/var/db/local.chordrunner/`. After approval, Installer checks the account and build and runs the verified app as the original user to unregister both services. You can leave the services running when you start removal.
+
+Starting with 1.5.4, if the app stops responding with status 9 after unregistering, Installer makes one fresh check of both registrations and jobs. It stops if it cannot confirm shutdown. Installer requests the Input Monitoring reset separately and rechecks the account, app, receipt and jobs before deleting anything. If **ChordRunnerHelper** remains in **System Settings → Privacy & Security → Input Monitoring**, remove it there.
 
 ### ChordRunner 1.5.0 and 1.5.1
 

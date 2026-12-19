@@ -36,6 +36,16 @@ def pinned():
     return key
 
 
+def resolve():
+    # An implicit ad hoc parent can leave macOS with a one-build requirement
+    # even after uninstall. Key creation must still be an explicit decision.
+    key = pinned()
+    if not key:
+        raise SystemExit("Choose a reusable signing identity with ./bin/chordrunner setup-signing "
+                         "before building a local installer.")
+    return key
+
+
 def generate(folder):
     # The only private file is encrypted in a private temporary directory.
     # Never put the passphrase in argv, the environment or the build folder.
@@ -106,7 +116,7 @@ def setup(selected):
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["resolve"]:
-            print(pinned() or "-")
+            print(resolve())
         elif sys.argv[1:2] == ["setup"] and len(sys.argv) in (2, 3):
             if os.getuid() < 501 or os.geteuid() != os.getuid():
                 sys.exit("Run as your normal login user.")

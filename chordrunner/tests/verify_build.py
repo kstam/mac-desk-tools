@@ -41,4 +41,9 @@ login = plistlib.loads((contents / "Library/LaunchAgents/local.chordrunner.login
 assert daemon["MachServices"] == {"local.chordrunner.helper": True}
 assert "ProgramArguments" not in daemon
 assert login["KeepAlive"] is True
+sealed = plistlib.loads((contents / "_CodeSignature/CodeResources").read_bytes())["files2"]
+for definition, service in ((daemon, helper), (login, agent)):
+    digest = sealed[str(service.relative_to(contents))]["cdhash"]
+    assert len(digest) == 20
+    assert definition["EnvironmentVariables"] == {"CHORDRUNNER_SERVICE_CDHASH": digest.hex()}
 print("Verified standalone ChordRunner settings app, helper and login agent")

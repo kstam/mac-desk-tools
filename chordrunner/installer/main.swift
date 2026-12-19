@@ -84,16 +84,22 @@ func run() throws {
         try publish(expected.text, to: Receipt.path)
         try remove(pendingPath)
     case "remove":
-        let result = try policy.prepareRemoval(owner: owner, previous: previous, existing: existing, command: command)
-        if result == .resetFailed {
-            fputs("Remove ChordRunnerHelper from Input Monitoring in System Settings.\n", stderr)
+        try policy.prepareRemoval(owner: owner, previous: previous, existing: existing, command: command)
+        func verifyRemoval() throws {
+            guard stat("/dev/console", &console) == 0, console.st_uid == uid else {
+                throw Failure("The active login changed during removal.")
+            }
+            try policy.checkRemoval(owner: Owner.read(), previous: Receipt.read(),
+                                    existing: installedReceipt(), command: command)
         }
-        // The session, records and bundle can change during service teardown.
-        guard stat("/dev/console", &console) == 0, console.st_uid == uid else {
-            throw Failure("The active login changed during removal.")
+        try verifyRemoval()
+        do {
+            try policy.resetInputMonitoring(command: command)
+        } catch {
+            fputs("ChordRunner: \(error) Remove ChordRunnerHelper from Input Monitoring in System Settings.\n", stderr)
         }
-        try policy.checkRemoval(owner: Owner.read(), previous: Receipt.read(),
-                                existing: installedReceipt(), command: command)
+        // Do not delete anything if the session, bundle, records or jobs changed.
+        try verifyRemoval()
         try RemovalPackage.installed.discard()
         // Limit deletion to the verified package manifest. Never recurse into
         // unexpected files or home directories.

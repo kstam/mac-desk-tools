@@ -32,11 +32,52 @@ extension Management {
         // Recheck the live failure. A stale error in a window must never
         // tear down a working listener or re-enable a disabled service.
         guard try listenerJobs().failure != nil else { return try status() }
+        try replaceServices()
+        return try startAgent()
+    }
+
+    private func replaceServices() throws {
         _ = try Settings.read(folder.appendingPathComponent("config.json"))
         try stopServices()
         try clearStatus()
         try registerHelper(nextAction: "Save")
-        return try startAgent()
+    }
+
+    // Only a start requested by setup, Save or repair may replace jobs.
+    // A nil result tells the caller to start again with a fresh agent PID.
+    func startupJobs(refreshed: inout Set<ListenerJobs.Service>) throws -> ListenerJobs? {
+        var snapshot = try jobs()
+        guard let failure = snapshot.failure else { return snapshot }
+        guard let update = snapshot.pendingUpdate, !refreshed.contains(update.service) else {
+            throw Failure(failure)
+        }
+
+        // Give launchd its throttled second spawn. The agent and the
+        // on-demand helper can encounter stale requirements in succession.
+        for second in 1...25 {
+            for _ in 0..<4 { pause() }
+            snapshot = try jobs()
+            guard let current = snapshot.failure else { return snapshot }
+            guard snapshot.pendingUpdate == update else { throw Failure(current) }
+            guard snapshot.retried else { continue }
+            let states = try ["helper", "agent"].map { try service($0, "status") }
+            if states.contains("approval") {
+                // A replacement item can be awaiting the user's decision.
+                // Only observe it. Never register over a pending approval.
+                if second < 25 { continue }
+                throw Failure("Allow ChordRunner in Login Items & Extensions, then click Save.")
+            }
+            guard states.allSatisfy({ $0 == "enabled" }) else { throw Failure(current) }
+            // Status queries span separate processes. Recheck the same
+            // failing item immediately before touching either registration.
+            let live = try jobs()
+            guard let message = live.failure else { return live }
+            guard live.pendingUpdate == update, live.retried else { throw Failure(message) }
+            try replaceServices()
+            refreshed.insert(update.service)
+            return nil
+        }
+        throw Failure(snapshot.failure ?? failure)
     }
 
     private var activation: URL { folder.appendingPathComponent("activated") }
@@ -75,12 +116,19 @@ extension Management {
         return "ready"
     }
 
-    func uninstall(forInstaller: Bool = false) throws -> String {
-        try stopServices()
+    func prepareRemoval(confirmOnly: Bool = false) throws -> String {
+        // On a lost reply, independently check launchd and ServiceManagement.
+        // Never repeat unregister or clear state while a job might still exist.
+        if confirmOnly { try waitForRemoval() }
+        else { try stopServices() }
         try clearStatus()
         if unlink(activation.path) != 0 && errno != ENOENT { throw Failure("Cannot clear setup status.") }
+        return RemovalPackage.stopped
+    }
+
+    func uninstall() throws -> String {
+        _ = try prepareRemoval()
         let (code, _) = try command.run(["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
-        if forInstaller { return (code == 0 ? RemovalResult.stopped : .resetFailed).rawValue }
         let reminder = code == 0 ? "" : " Remove ChordRunnerHelper from Input Monitoring."
         return "Services stopped. Run Remove ChordRunner.pkg to remove the app. Your settings and script will be kept." + reminder
     }

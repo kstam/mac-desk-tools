@@ -140,7 +140,10 @@ struct SettingsWindow: View {
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
-        if !model.recording && model.chord.isEmpty && model.path.isEmpty {
+        if model.busy {
+            ProgressView("macOS may take a moment to refresh background services. Approve Login Items if prompted.")
+                .controlSize(.small).font(.callout)
+        } else if !model.recording && model.chord.isEmpty && model.path.isEmpty {
             Text("Record a shortcut, then choose your script or try a harmless test.").foregroundStyle(.secondary)
         } else if model.testAvailable {
             HStack {
