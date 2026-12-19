@@ -34,79 +34,140 @@ struct SettingsWindow: View {
                 Spacer()
                 HStack(spacing: 6) {
                     Circle().fill(model.online ? Color.green : Color.orange).frame(width: 8, height: 8)
-                    Text(model.status).foregroundStyle(.secondary)
+                    Text(model.title).foregroundStyle(.secondary)
                 }.help(model.detail)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Keyboard shortcut", systemImage: "keyboard")
-                    Spacer()
-                    Button {
-                        editingPath = false
-                        if model.recording { model.cancel() } else { model.record() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(model.recording ? "Cancel recording" : Recorder.display(model.chord))
-                                .font(.system(size: 14, weight: .medium))
-                            if !model.recording && !model.chord.isEmpty {
-                                Image(systemName: "pencil").foregroundStyle(.secondary)
-                            }
-                        }.frame(minWidth: 112)
-                    }
-                    .controlSize(.large)
-                    .help("Click, then press the new shortcut")
-                    .disabled(model.busy)
-                }
-                if model.recording {
-                    Text("Press your shortcut. Esc cancels.").foregroundStyle(.tint)
-                } else {
-                    Text("Use a letter or digit with at least two modifiers, including ⌃ or ⌘.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                Divider()
-                Label("Script", systemImage: "terminal")
-                HStack {
-                    TextField("Absolute path to an executable", text: $model.path)
-                        .textFieldStyle(.roundedBorder).focused($editingPath)
-                        .help(model.path)
-                    Button("Choose…") { choose() }
-                }.disabled(model.recording || model.busy)
-            }
-            .padding(16)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
-            Text("Anyone at this keyboard can run the script while your Mac is locked.")
-                .foregroundStyle(.secondary).font(.callout)
-            if let error = model.error {
-                Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                if model.conflict {
-                    Button("Reload") { model.load(force: true) }
-                } else if model.saved {
-                    Label("Saved", systemImage: "checkmark").foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.busy)
-                Button("Save") { model.save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canSave)
+            if model.needsAccess {
+                permissionStep
+            } else {
+                shortcutEditor
             }
         }
         .padding(22).frame(width: 528)
         .onAppear { model.load(force: true); editingPath = false }
         .onDisappear { model.cancel() }
         .onChange(of: phase) { _, phase in
-            if phase == .active { model.load() } else { model.cancel() }
+            if phase == .active { Task { await model.refresh(recheck: true) } } else { model.cancel() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             if model.recording { model.cancel() }
         }
         .task {
+            await model.refresh()
             while !Task.isCancelled {
-                await model.refresh()
                 try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { await model.refresh() }
             }
+        }
+    }
+
+    @ViewBuilder private var permissionStep: some View {
+        if model.checkingAccess {
+            ProgressView("Checking Input Monitoring…").controlSize(.small)
+        } else {
+            if model.access == "granted" {
+                Text("Input Monitoring is enabled for ChordRunnerHelper. The keyboard still refused access.")
+            } else {
+                Text("Allow ChordRunnerHelper to listen for your shortcut").font(.headline)
+                Text("Turn on ChordRunnerHelper in Privacy & Security → Input Monitoring, then return here. If the switch is locked, contact your administrator.")
+                if model.requested {
+                    Text("Helper missing? Click + in Input Monitoring and add the app shown in Finder.")
+                    Button("Show Helper in Finder") { model.revealHelper() }
+                }
+            }
+            if model.inputDenied {
+                Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
+            }
+            if let message = model.accessError ?? model.error {
+                Text(message).foregroundStyle(.red).textSelection(.enabled)
+            }
+            HStack {
+                Spacer()
+                if model.conflict { Button("Reload") { model.load(force: true) } }
+                Button("Quit") { dismiss() }.keyboardShortcut(.cancelAction)
+                if model.access == "granted" {
+                    Button("Try Again") { Task { await model.checkAccess(retry: true) } }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button(model.requested ? "Open Input Monitoring…" : "Allow Input Monitoring…") {
+                        Task { await model.checkAccess(request: true) }
+                    }.keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var shortcutEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Keyboard shortcut", systemImage: "keyboard")
+                Spacer()
+                Button {
+                    editingPath = false
+                    if model.recording { model.cancel() } else { model.record() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(model.recording ? "Cancel recording" : Recorder.display(model.chord))
+                            .font(.system(size: 14, weight: .medium))
+                        if !model.recording && !model.chord.isEmpty {
+                            Image(systemName: "pencil").foregroundStyle(.secondary)
+                        }
+                    }.frame(minWidth: 112)
+                }
+                .controlSize(.large)
+                .help("Click, then press the new shortcut")
+                .disabled(model.busy)
+            }
+            if model.recording {
+                Text("Press your shortcut. Esc cancels.").foregroundStyle(.tint)
+            } else {
+                Text("Use a letter or digit with at least two modifiers, including ⌃ or ⌘.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            Label("Script", systemImage: "terminal")
+            HStack {
+                TextField("Absolute path to an executable", text: $model.path)
+                    .textFieldStyle(.roundedBorder).focused($editingPath)
+                    .help(model.path)
+                Button("Choose…") { choose() }
+            }.disabled(model.recording || model.busy)
+        }
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
+        if !model.recording && model.chord.isEmpty && model.path.isEmpty {
+            Text("Record a shortcut, then choose your script or try a harmless test.").foregroundStyle(.secondary)
+        } else if model.testAvailable {
+            HStack {
+                Button(model.path.isEmpty ? "Use Test Script" : "Start Fresh Test") { Task { await model.save(test: true) } }
+                Text("Saves /usr/bin/true and clears the last result.").font(.callout)
+            }
+        }
+        if let message = model.testMessage {
+            Text(message).textSelection(.enabled)
+        } else if model.online && model.detail != "Listening" {
+            Text(model.detail).textSelection(.enabled)
+        } else if KeyboardStatus.isFailure(model.detail) {
+            Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Text("Anyone at this keyboard can run the script while your Mac is locked.")
+            .foregroundStyle(.secondary).font(.callout)
+        if let error = model.error {
+            Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            if model.conflict {
+                Button("Reload") { model.load(force: true) }
+            } else if model.saved {
+                Label("Saved", systemImage: "checkmark").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Cancel") { model.cancel(); dismiss() }.keyboardShortcut(.cancelAction).disabled(model.busy)
+            Button("Save") { Task { await model.save() } }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canSave)
         }
     }
 

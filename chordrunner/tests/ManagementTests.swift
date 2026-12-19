@@ -16,6 +16,7 @@ enum ManagementTests {
         try testPackagePolicy(source)
         try testLifecycle(root)
         try testActivation(root)
+        try testInputAccess(root)
         try testRefresh(root, source)
         try testBundle(root, source)
         print("Owner, service lifecycle, package policy and upgrade checks passed")
@@ -76,6 +77,26 @@ enum ManagementTests {
             let policy = PackagePolicy(uid: invalid, expected: value)
             rejects("Sign in") { try policy.checkInstall(owner: nil, previous: nil, existing: nil, staged: nil) }
         }
+    }
+
+    static func testInputAccess(_ folder: URL) throws {
+        var control = Management(folder: folder, pause: {})
+        for request in [false, true] {
+            var reply: URL?
+            control.command = Command { args in
+                precondition(args.prefix(4) == ["/usr/bin/open", "-n", "-g", "--stdout"])
+                precondition(args.suffix(3) == [Layout.installed.path(Layout.app), "--args",
+                                               request ? "--request-input" : "--check-input"])
+                reply = URL(fileURLWithPath: args[4])
+                return (0, "")
+            }
+            control.pause = { try! Data("denied\n".utf8).write(to: reply!) }
+            let result = try control.inputAccess(request: request)
+            precondition(result == "denied" && !FileManager.default.fileExists(atPath: reply!.path))
+        }
+        control.pause = {}
+        control.command = Command { _ in (0, "") }
+        rejects("could not report") { _ = try control.inputAccess(request: false) }
     }
 
     static func testActivation(_ folder: URL) throws {
@@ -190,6 +211,21 @@ enum ManagementTests {
         pid = false
         rejects("exited") { _ = try control.startAgent() }
         rejects("Stopped") { _ = try control.status() }
+        try Data(KeyboardStatus.denied.utf8).write(to: status)
+        rejects(KeyboardStatus.denied) { _ = try control.status() }
+        let config = folder.appendingPathComponent("config.json")
+        try Settings(shortcut: "cmd+ctrl+j", script: "/usr/bin/true").save(config)
+        defer { try? FileManager.default.removeItem(at: config) }
+        states["agent"] = "approval"
+        calls.removeAll()
+        rejects("approval") { _ = try control.retryInput() }
+        precondition(calls.allSatisfy { $0.last == "status" })
+        states["agent"] = "enabled"
+        pid = true
+        let result = try control.retryInput()
+        precondition(result.hasPrefix("Listening"))
+        precondition(calls.filter { $0.contains("kickstart") }.count == 1)
+        precondition(!calls.contains { $0.contains("configure") || $0.contains("register") })
     }
 
     static func testRefresh(_ folder: URL, _ source: Layout) throws {

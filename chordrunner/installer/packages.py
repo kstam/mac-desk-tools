@@ -40,12 +40,39 @@ def verify_signers():
     return team
 
 
+def wrap_install_package(component, pkg, signing):
+    # A component's preinstall stderr only reaches the Installer log. Use a
+    # distribution check so the GUI can explain incomplete copies up front.
+    distribution = component.parent / "Distribution"
+    subprocess.run(["/usr/bin/productbuild", "--synthesize", "--package", component, distribution], check=True)
+    document = ET.parse(distribution)
+    root = document.getroot()
+    root.find("options").set("require-scripts", "true")
+    root.find("options").set("hostArchitectures", os.uname().machine)
+    ET.SubElement(root, "title").text = "ChordRunner"
+    ET.SubElement(root, "domains", enable_anywhere="false", enable_currentUserHome="false",
+                  enable_localSystem="true")
+    ET.SubElement(root, "script").text = (RESOURCES / "preflight.js").read_text()
+    ET.SubElement(root, "installation-check", script="checkChordRunner()")
+    document.write(distribution, encoding="utf-8", xml_declaration=True)
+    args = ["/usr/bin/productbuild", "--distribution", distribution, "--package-path", component.parent]
+    if signing:
+        args.extend(["--sign", signing, "--timestamp"])
+    subprocess.run([*args, pkg], check=True)
+
+
 def verify_package(pkg, destination, scripts, identifier, version, team):
     if team:
         report = output("/usr/sbin/pkgutil", "--check-signature", pkg)
         require(any("1. Developer ID Installer:" in line and f"({team})" in line for line in report.splitlines()),
                 "A matching Developer ID Installer signature is required.")
     subprocess.run(["/usr/sbin/pkgutil", "--expand-full", pkg, destination], check=True)
+    if pkg.name == INSTALL:
+        distribution = ET.parse(destination / "Distribution")
+        require(distribution.find("installation-check").get("script") == "checkChordRunner()"
+                and distribution.findtext("script").strip() == (RESOURCES / "preflight.js").read_text().strip(),
+                "Missing installation recovery check.")
+        destination = destination / "ChordRunner.pkg"
     info = ET.parse(destination / "PackageInfo").getroot()
     require(info.get("identifier") == identifier and info.get("version") == version, "Wrong package metadata.")
     subprocess.run(["/usr/bin/diff", "-qr", scripts, destination / "Scripts"], check=True)
@@ -99,7 +126,10 @@ def build_packages(destination, signing=None):
             if signing:
                 args.extend(["--sign", signing, "--timestamp"])
             pkg = destination / name
-            subprocess.run([*args, pkg], check=True)
+            component = temp / "ChordRunner.pkg" if name == INSTALL else pkg
+            subprocess.run([*args, component], check=True)
+            if name == INSTALL:
+                wrap_install_package(component, pkg, signing)
             verify_package(pkg, temp / (suffix + "-expanded"), scripts, identifier, version, team)
     print("Verified ChordRunner installer and removal packages")
 

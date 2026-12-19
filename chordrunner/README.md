@@ -10,7 +10,7 @@ Use macOS 14 or later. The 1.5 package workflow needs an administrator to approv
 
 These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
-1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.0-13-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.1-14-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
 2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
 3. Open **ChordRunner** from **Applications**. On first use click **Continue**, then follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
 4. Keep the DMG for its matching **Remove ChordRunner.pkg**. Eject the image.
@@ -40,15 +40,23 @@ Use this only on a Mac where local development, unsigned test packages, the priv
 
 From the ChordRunner directory, run `./build.sh --local-test`. This runs the same tests and keeps the verified **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It does not open Installer or change any services. Keep the pair on the build Mac. These packages are unsigned and must never be distributed.
 
-The app defaults to ad hoc signing. This requires no Apple Account and can produce a different signing identity on rebuild. A Mac may reject the helper even if Installer succeeds. For an approved test, open the install package in macOS Installer and follow the [setup steps](#from-a-disk-image) from step 3. Stop on any policy warning, blocked operation or signing mismatch.
+The app defaults to ad hoc signing. This requires no Apple Account and can produce a different signing identity on rebuild. A Mac may reject the helper even if Installer succeeds. For an approved test, double-click **Install ChordRunner.pkg** yourself in Finder and follow the [setup steps](#from-a-disk-image) from step 3. If an agent builds the packages, ask it to stop after the build and give you the package folder. Stop on any policy warning, blocked operation or signing mismatch.
+
+Before updating an ad hoc installation, compare the second field (signing identity) of `./build/InstallerPolicy receipt build/ChordRunner.app` with the second field in `/private/var/db/local.chordrunner.receipt`. A different identity prevents an in-place update. Keep the original matching **Remove ChordRunner.pkg** and follow [Remove](#remove) for the installed version before an approved reinstall. If the original package or receipt is missing, stop and review the installation.
 
 ### Permissions
 
-In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. The login agent and keyboard helper are registered by the installed app with `SMAppService`. The helper requires administrator approval. If prompted, approve the helper and click **Continue** in ChordRunner. Do not rerun Installer. You do not need to add the settings app to Open at Login.
+1. In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. Return to ChordRunner. You can leave **Open at Login** alone.
+2. Click **Allow Input Monitoring…**. ChordRunner launches its embedded helper as your login user to ask macOS for permission. Enable **ChordRunnerHelper** in **Privacy & Security → Input Monitoring**. If it’s missing, return to ChordRunner, click **Show Helper in Finder** and add the selected app using **+** in Input Monitoring. You can drag the selected app into the file picker.
+3. Return to ChordRunner. It checks the permission again and retries a previously denied listener. On first setup, record a shortcut and choose a script or [test it](#test-the-shortcut). The login agent starts when you save.
 
-In **System Settings → Privacy & Security → Input Monitoring**, enable **ChordRunnerHelper**. If needed, use **⌘⇧G** in the file picker to add `/Applications/ChordRunner.app/Contents/Helpers/ChordRunnerHelper.app`. Check this permission after a rebuild or reinstall. The settings window and script runner do not need Input Monitoring. ChordRunner uses no Accessibility grant or virtual keyboard driver.
+If the setting is locked, or the keyboard still reports **0xe00002e2** after approval, contact your administrator. The error means the keyboard could not be opened with the current permissions. The app cannot determine which policy caused it. The settings window and script runner need no Input Monitoring grant.
 
 ## Test the shortcut
+
+On a new setup, record a shortcut and click **Use Test Script**. This saves `/usr/bin/true`. Wait for **Listening**, press the shortcut on the USB keyboard and look for **Test passed**. Click **Start Fresh Test** and wait for the previous result to clear. Lock with **⌃⌘Q**, press the shortcut once, wait five seconds and unlock. Check for a new **Test passed** before selecting your real script. A configured custom script hides the test button to prevent accidental replacement.
+
+Alternatively, from the source directory, save a test binding with the CLI. This replaces the current binding.
 
 ```sh
 ./bin/chordrunner configure ctrl+opt+cmd+j /usr/bin/true
@@ -77,6 +85,8 @@ Replace the example path with your own trusted executable. Both interfaces valid
 ## Updates
 
 Run **Install ChordRunner.pkg** from the new DMG and reopen the app. The installer checks the owner, signing requirements and build before replacement, then checks the delivered app against the packaged receipt. It rejects a different signer, a downgrade or changed executables with a reused build number. Setup refreshes registered services in the user's session and leaves Input Monitoring alone. After an interruption, review the settings and click **Save** if the listener is stopped.
+
+If Installer finds an app without an owner record or receipt, it shows the path before replacement. If this is your own abandoned copy with no registered services, quit it and move it aside in Finder before reopening the package. Leave settings, scripts and protected records in place. On managed Macs or if the records disagree, ask your administrator to review it first.
 
 **Moving from a development or ad hoc build** to Developer ID changes the signing identity. Plan a one-time removal of the old version using its matching instructions before installing the new package. Retain the script and settings and expect fresh permissions. If an old installation was interrupted or blocked by enterprise security, have your administrator review it first. Do not overwrite an unverified copy or remove its records by hand.
 

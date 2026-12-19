@@ -28,11 +28,16 @@ enum RunTest {
         try Data("#!/bin/sh\n[ \"$(/usr/bin/id -u)\" = '\(getuid())' ] || exit 10\nexit 7\n".utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
         let settings = Settings(shortcut: "ctrl+cmd+j", script: script.path)
-        let runner = Runner(settings, lockFile: lock) { message in
+        let test = Settings(shortcut: settings.shortcut, script: "/usr/bin/true")
+        let harmless = Runner(test, lockFile: lock) { message in
             try? FileManager.default.removeItem(at: dir)
-            precondition(message == "Listening. Last script exit 7")
+            precondition(message == "Listening. Last script exit 0")
             print("Recording lock, delayed keypress and login-user script checks passed")
             exit(0)
+        }
+        let runner = Runner(settings, lockFile: lock) { message in
+            precondition(message == "Listening. Last script exit 7")
+            harmless.trigger(at: mach_absolute_time())
         }
         alarm(10)
         runner.trigger(at: mach_absolute_time())

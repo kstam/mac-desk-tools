@@ -51,13 +51,7 @@ For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.m
 
 ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates). Follow the [signed package instructions](chordrunner/README.md#from-a-disk-image) on each Mac. Open ChordRunner from Applications and click **Continue**.
 
-Allow **ChordRunner** under **System Settings → General → Login Items & Extensions → App Background Activity**, then enable **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. Start with a harmless command.
-
-```sh
-./chordrunner/bin/chordrunner configure ctrl+opt+cmd+j /usr/bin/true
-```
-
-Press **⌃⌥⌘J** and run `./chordrunner/bin/chordrunner status`. Look for `Last script exit 0`. To test while locked, repeat the configure command to clear the previous result, lock with **⌃⌘Q**, press **⌃⌥⌘J**, wait five seconds, then unlock and check status again.
+Follow the [permission prompts](chordrunner/README.md#permissions) for background activity and Input Monitoring. Record **⌃⌥⌘J** or another unused shortcut. Click **Use Test Script** and [test the shortcut](chordrunner/README.md#test-the-shortcut) both unlocked and locked before binding it to the monitor switch.
 
 Once both Macs pass, open **ChordRunner** in Applications or use the command below on each Mac. Saving the shortcut leaves the current input unchanged.
 

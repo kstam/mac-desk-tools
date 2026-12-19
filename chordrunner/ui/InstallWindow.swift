@@ -16,6 +16,7 @@ private final class LaunchModel: ObservableObject {
         }
         switch (ok, result) {
         case (true, "ready"): phase = .ready
+        case (false, _) where KeyboardStatus.isFailure(result): phase = .ready
         case (true, "install"): phase = .install
         case (true, "permissions"):
             message = "Allow ChordRunner in General → Login Items & Extensions, then click Continue."
@@ -30,6 +31,7 @@ private final class LaunchModel: ObservableObject {
 struct LaunchWindow: View {
     @StateObject private var model = LaunchModel()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     private let installed = Bundle.main.bundleURL.path == Layout.installed.root
 
     var body: some View {
@@ -60,7 +62,7 @@ struct LaunchWindow: View {
                         }
                     case .install, .attention:
                         if model.phase == .install {
-                            Text("The keyboard helper runs as root. Allow ChordRunner background activity in Login Items and Input Monitoring for ChordRunnerHelper.")
+                            Text("Click Continue to register the keyboard helper, which runs as root. Approve ChordRunner under Login Items & Extensions when prompted.")
                             Text("Your shortcut runs the script as you, even while this Mac is locked.")
                                 .foregroundStyle(.secondary)
                         } else {
@@ -81,6 +83,11 @@ struct LaunchWindow: View {
             }
             .padding(22).frame(width: 460)
             .task { if installed { await model.prepare() } }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && model.phase == .attention && model.message.contains("Login Items") {
+                    Task { await model.prepare() }
+                }
+            }
         }
     }
 }

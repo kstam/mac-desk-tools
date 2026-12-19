@@ -1,5 +1,5 @@
 import Foundation
-import CoreGraphics
+import IOKit.hidsystem
 
 // The daemon never reads user files or launches commands.
 final class Listener: NSObject, NSXPCListenerDelegate, Detector {
@@ -47,9 +47,20 @@ final class Listener: NSObject, NSXPCListenerDelegate, Detector {
 }
 
 if geteuid() != 0 {
-    // Only the app bundle requests Input Monitoring. The script runner is separate.
-    if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
-    exit(CGPreflightListenEventAccess() ? 0 : 1)
+    // Launch Services starts a separate copy of this exact bundle as the
+    // login user. Only the explicit request action may cause a system prompt.
+    let args = Array(CommandLine.arguments.dropFirst())
+    guard args == ["--check-input"] || args == ["--request-input"] else { exit(64) }
+    let listen = kIOHIDRequestTypeListenEvent
+    if args == ["--request-input"], IOHIDCheckAccess(listen) != kIOHIDAccessTypeGranted {
+        _ = IOHIDRequestAccess(listen)
+    }
+    switch IOHIDCheckAccess(listen) {
+    case kIOHIDAccessTypeGranted: print("granted")
+    case kIOHIDAccessTypeDenied: print("denied")
+    default: print("unknown")
+    }
+    exit(0)
 }
 guard CommandLine.arguments.count == 1, let uid = Owner.read() else { exit(1) }
 let agent = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ChordRunnerAgent")

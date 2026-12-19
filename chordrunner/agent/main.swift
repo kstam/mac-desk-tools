@@ -36,7 +36,11 @@ do {
     let detector = connection.remoteObjectProxy as! Detector
     detector.listen(settings.shortcut) { result in
         guard result == 0 else {
-            report("Keyboard unavailable (\(String(UInt32(bitPattern: result), radix: 16))). Check Input Monitoring and close any app with exclusive keyboard access.")
+            // A privacy denial will not improve by repeatedly exiting and
+            // letting launchd restart us. Wait for an explicit setup retry.
+            let message = KeyboardStatus.failure(result)
+            report(message)
+            if message.hasPrefix(KeyboardStatus.denied) { return }
             exit(1)
         }
         report("Listening")
