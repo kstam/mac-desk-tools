@@ -33,16 +33,31 @@ struct PackagePolicy {
         }
     }
 
-    func checkRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?, command: Command) throws {
-        guard uid == owner, previous == expected, existing == expected else {
+    func checkRemovalIdentity(owner: uid_t?, previous: Receipt?, existing: Receipt?) throws {
+        guard uid >= 501, uid < uid_t.max, uid == owner, previous == expected, existing == expected else {
             throw Failure("Use the matching removal package from the original login account.")
         }
+    }
+
+    func prepareRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?,
+                        command: Command) throws -> RemovalResult {
+        try checkRemovalIdentity(owner: owner, previous: previous, existing: existing)
+        // asuser selects the login bootstrap. It does not drop root credentials.
+        // Run only the verified installed executable as the original user.
+        let reply = try command("/bin/launchctl", "asuser", String(uid),
+                                "/usr/bin/sudo", "-n", "-H", "-u", "#\(uid)", "--",
+                                Layout.installed.path(Layout.control), "--cli", "prepare-removal")
+        guard let result = RemovalResult(rawValue: reply) else {
+            throw Failure("The login session did not confirm service removal.")
+        }
+        return result
+    }
+
+    func checkRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?, command: Command) throws {
+        try checkRemovalIdentity(owner: owner, previous: previous, existing: existing)
         for job in ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)"] {
-            let (code, _) = try command.run(["/bin/launchctl", "print", job])
-            switch code {
-            case 113: continue // launchctl: Could not find specified service
-            case 0: throw Failure("Unregister ChordRunner services before removal.")
-            default: throw Failure("Cannot confirm that \(job) is unloaded (launchctl exit \(code)).")
+            if try command.job(job) != nil {
+                throw Failure("ChordRunner services are still running. Quit ChordRunner and retry removal.")
             }
         }
     }

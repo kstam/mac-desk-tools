@@ -82,6 +82,7 @@ struct LaunchWindow: View {
                 }
             }
             .padding(22).frame(width: 460)
+            .focusedSceneValue(\.canUninstall, model.phase == .install || model.phase == .attention)
             .task { if installed { await model.prepare() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && model.phase == .attention && model.message.contains("Login Items") {

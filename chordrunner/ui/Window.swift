@@ -8,7 +8,10 @@ struct ChordRunnerApp: App {
             LaunchWindow()
         }
         .windowResizability(.contentSize)
-        .commands { CommandGroup(replacing: .newItem) {} }
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            UninstallCommands()
+        }
     }
 }
 
@@ -44,6 +47,7 @@ struct SettingsWindow: View {
             }
         }
         .padding(22).frame(width: 528)
+        .focusedSceneValue(\.canUninstall, !model.busy && !model.recording && !model.checking)
         .onAppear { model.load(force: true); editingPath = false }
         .onDisappear { model.cancel() }
         .onChange(of: phase) { _, phase in

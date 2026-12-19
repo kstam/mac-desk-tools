@@ -14,6 +14,7 @@ enum ManagementTests {
         let source = Layout(root: URL(fileURLWithPath: CommandLine.arguments[1]).path)
         try source.verify(Command())
         try testPackagePolicy(source)
+        try testRemovalPackage(root, receipt: Receipt.forBundle(source))
         try testLifecycle(root)
         try testActivation(root)
         try testInputAccess(root)
@@ -65,18 +66,79 @@ enum ManagementTests {
                 precondition(jobs.isEmpty)
             }
             try removal(113, 113)
-            rejects("Unregister") { try removal(0, 113) }
-            rejects("Unregister") { try removal(113, 0) }
+            rejects("still running") { try removal(0, 113) }
+            rejects("still running") { try removal(113, 0) }
             rejects("Cannot confirm") { try removal(1, 113) }
             rejects("Cannot confirm") { try removal(113, 9) }
+            // Exercise the exact session handoff with disposable replies only.
+            var replies: [(Int32, String)] = [(0, "services-stopped"), (1, "session unavailable"),
+                                               (0, ""), (0, "services-stopped-reset-failed")]
+            let session = Command { args in
+                precondition(args == ["/bin/launchctl", "asuser", String(uid), "/usr/bin/sudo",
+                                      "-n", "-H", "-u", "#\(uid)", "--",
+                                      "/Applications/ChordRunner.app/Contents/MacOS/ChordRunner",
+                                      "--cli", "prepare-removal"])
+                return replies.removeFirst()
+            }
+            func prepare() throws -> RemovalResult {
+                try policy.prepareRemoval(owner: uid, previous: value, existing: value, command: session)
+            }
+            let success = try prepare()
+            precondition(success == .stopped)
+            rejects("session unavailable") { _ = try prepare() }
+            rejects("did not confirm") { _ = try prepare() }
+            let reminder = try prepare()
+            precondition(reminder == .resetFailed)
+            precondition(replies.isEmpty)
             let unused = Command { _ in fatalError("Check owner and receipt before querying services") }
+            rejects("matching") { _ = try other.prepareRemoval(owner: uid, previous: value, existing: value, command: unused) }
+            rejects("matching") { _ = try policy.prepareRemoval(owner: uid, previous: old, existing: value, command: unused) }
+            rejects("matching") { _ = try policy.prepareRemoval(owner: uid, previous: value, existing: changed, command: unused) }
             rejects("matching") { try other.checkRemoval(owner: uid, previous: value, existing: value, command: unused) }
             rejects("matching") { try policy.checkRemoval(owner: uid, previous: value, existing: old, command: unused) }
         }
         for invalid: uid_t in [0, 500, .max] {
             let policy = PackagePolicy(uid: invalid, expected: value)
+            rejects("matching") {
+                _ = try policy.prepareRemoval(owner: invalid, previous: value, existing: value,
+                                              command: Command { _ in fatalError("Invalid owner") })
+            }
             rejects("Sign in") { try policy.checkInstall(owner: nil, previous: nil, existing: nil, staged: nil) }
         }
+    }
+
+    static func testRemovalPackage(_ folder: URL, receipt: Receipt) throws {
+        let fm = FileManager.default
+        let cache = RemovalPackage(directory: folder.appendingPathComponent("cache"))
+        let source = folder.appendingPathComponent("original.pkg")
+        try Data("first".utf8).write(to: source)
+        try cache.store(from: source, for: receipt)
+        rejects("verify") { try cache.verify(for: receipt) } // Test files belong to the login user.
+        let other = Receipt(build: receipt.build - 1, signer: receipt.signer, payload: receipt.payload)
+        rejects("verify") { try cache.verify(for: other, owner: getuid()) }
+        try Data("corrupted".utf8).write(to: cache.url)
+        rejects("verify") { try cache.verify(for: receipt, owner: getuid()) }
+        let update = Data("replacement".utf8)
+        try update.write(to: source)
+        try cache.store(from: source, for: receipt)
+        let copy = try Data(contentsOf: cache.url)
+        precondition(copy == update)
+        try fm.setAttributes([.posixPermissions: 0o666], ofItemAtPath: cache.url.path)
+        rejects("verify") { try cache.verify(for: receipt, owner: getuid()) }
+        try fm.removeItem(at: cache.url)
+        try fm.createSymbolicLink(at: cache.url, withDestinationURL: source)
+        rejects("verify") { try cache.verify(for: receipt, owner: getuid()) }
+        let extra = cache.directory.appendingPathComponent("unrelated")
+        try Data().write(to: extra)
+        try cache.discard()
+        precondition(fm.fileExists(atPath: source.path) && fm.fileExists(atPath: extra.path))
+        try fm.removeItem(at: extra)
+        try cache.discard()
+        try cache.discard()
+        precondition(!fm.fileExists(atPath: cache.directory.path))
+        try fm.createSymbolicLink(at: cache.directory, withDestinationURL: folder)
+        rejects("verify") { try cache.store(from: source, for: receipt) }
+        rejects("verify") { try cache.discard() }
     }
 
     static func testInputAccess(_ folder: URL) throws {
@@ -107,7 +169,7 @@ enum ManagementTests {
             var control = Management(folder: folder, home: folder.path, pause: {})
             var attempts = 0
             control.command = Command { args in
-                if args[1] == "print" { return (running ? 0 : 1, "") }
+                if args[1] == "print" { return (running ? 0 : 113, "") }
                 precondition(args[2] == "helper")
                 if args[3] == "status" { return (0, status) }
                 precondition(args[3] == "register")
@@ -124,7 +186,7 @@ enum ManagementTests {
         var control = Management(folder: folder, home: folder.path, pause: {})
         var registered = [String]()
         control.command = Command { args in
-            if args[1] == "print" { return (1, "") }
+            if args[1] == "print" { return (113, "") }
             registered.append(args[2])
             return (0, args[2] == "agent" ? "approval" : "enabled")
         }
@@ -138,6 +200,8 @@ enum ManagementTests {
     static func testLifecycle(_ folder: URL) throws {
         var calls = [[String]]()
         var states = ["helper": "enabled", "agent": "enabled"]
+        var missing: Int32 = 113
+        var resetCode: Int32 = 0
         var loaded = false
         var pid = true
         var ready = true
@@ -147,9 +211,10 @@ enum ManagementTests {
         control.pause = { if ready { write() } }
         control.command = Command { args in
             calls.append(args)
+            if args[0] == "/usr/bin/tccutil" { return (resetCode, "") }
             if args[1] == "--service" { return (0, states[args[2]]!) }
             if args[1] == "print" {
-                if !loaded { return (1, "") }
+                if !loaded { return (missing, "") }
                 return (0, pid ? "job\n\tpid = 123\n}" : "\tstate = spawn scheduled\n\tlast exit code = 78")
             }
             return (0, "")
@@ -174,12 +239,26 @@ enum ManagementTests {
         precondition(!calls.contains { $0.contains("reset") })
         precondition(FileManager.default.fileExists(atPath: status.path))
         states = ["helper": "unregistered", "agent": "unregistered"]
+        missing = 1
+        rejects("Cannot confirm") { _ = try control.uninstall(forInstaller: true) }
+        precondition(!calls.contains { $0.contains("reset") })
+        precondition(FileManager.default.fileExists(atPath: status.path))
+        missing = 113
         calls.removeAll()
         let message = try control.uninstall()
         precondition(message.contains("Remove ChordRunner.pkg"))
         precondition(calls[0].suffix(2) == ["agent", "unregister"])
         precondition(calls[1].suffix(2) == ["helper", "unregister"])
         precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        calls.removeAll()
+        let reply = try control.uninstall(forInstaller: true)
+        precondition(reply == "services-stopped")
+        precondition(calls[0].suffix(2) == ["agent", "unregister"])
+        precondition(calls[1].suffix(2) == ["helper", "unregister"])
+        precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        resetCode = 1
+        let failedReset = try control.uninstall(forInstaller: true)
+        precondition(failedReset == RemovalResult.resetFailed.rawValue)
         write()
         for state in ["approval", "missing", "unregistered"] {
             calls.removeAll()
@@ -234,7 +313,7 @@ enum ManagementTests {
         var changes = [String]()
         var control = Management(folder: folder, home: folder.path, pause: {})
         control.command = Command { args in
-            if args[1] == "print" { return (1, "") }
+            if args[1] == "print" { return (113, "") }
             let kind = args[2], action = args[3]
             if action != "status" {
                 changes.append(kind + " " + action)

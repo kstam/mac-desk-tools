@@ -24,10 +24,10 @@ struct Management {
     }
 
     func loaded(_ job: String, requirePID: Bool = false) throws -> Bool {
-        let (code, text) = try command.run(["/bin/launchctl", "print", job])
-        return code == 0 && (!requirePID || text.split(separator: "\n").contains {
+        guard let text = try command.job(job) else { return false }
+        return !requirePID || text.split(separator: "\n").contains {
             $0.hasPrefix("\tpid = ") && (Int32($0.dropFirst(7)) ?? 0) > 0
-        })
+        }
     }
 
     func clearStatus() throws {
@@ -143,6 +143,11 @@ struct Management {
             return try inputAccess(request: args == ["request-input"])
         }
         if args == ["retry-input"] { return try retryInput() }
+        if args == ["removal-package"] {
+            try RemovalPackage.installed.verify(for: receipt)
+            return RemovalPackage.installed.url.path
+        }
+        if args == ["prepare-removal"] { return try uninstall(forInstaller: true) }
         if args == ["uninstall"] { return try uninstall() }
         if args.count == 3 && args.first == "configure" {
             guard try prepareServices(receipt, allowSetup: true) == "ready" else {

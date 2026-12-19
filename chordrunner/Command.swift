@@ -15,6 +15,17 @@ struct Command {
             .trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    // Only a missing job proves that teardown has finished. A permission
+    // failure or an inaccessible launchd domain must stop removal.
+    func job(_ name: String) throws -> String? {
+        let (code, output) = try run(["/bin/launchctl", "print", name])
+        switch code {
+        case 0: return output
+        case 113: return nil
+        default: throw Failure("Cannot confirm the state of \(name) (launchctl exit \(code)).")
+        }
+    }
+
     @discardableResult
     func callAsFunction(_ args: String...) throws -> String {
         let (code, output) = try run(args)

@@ -52,12 +52,13 @@ extension Management {
         return "ready"
     }
 
-    func uninstall() throws -> String {
+    func uninstall(forInstaller: Bool = false) throws -> String {
         for kind in ["agent", "helper"] { _ = try service(kind, "unregister") }
         try waitForRemoval()
         try clearStatus()
         if unlink(activation.path) != 0 && errno != ENOENT { throw Failure("Cannot clear setup status.") }
         let (code, _) = try command.run(["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        if forInstaller { return (code == 0 ? RemovalResult.stopped : .resetFailed).rawValue }
         let reminder = code == 0 ? "" : " Remove ChordRunnerHelper from Input Monitoring."
         return "Services stopped. Run Remove ChordRunner.pkg to remove the app. Your settings and script will be kept." + reminder
     }

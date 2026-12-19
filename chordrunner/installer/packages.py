@@ -73,10 +73,12 @@ def verify_package(pkg, destination, scripts, identifier, version, team):
                 and distribution.findtext("script").strip() == (RESOURCES / "preflight.js").read_text().strip(),
                 "Missing installation recovery check.")
         destination = destination / "ChordRunner.pkg"
+        require((destination / "Scripts" / REMOVE).read_bytes() == (pkg.parent / REMOVE).read_bytes(),
+                "The install package must include the matching uninstaller.")
     info = ET.parse(destination / "PackageInfo").getroot()
     require(info.get("identifier") == identifier and info.get("version") == version, "Wrong package metadata.")
     subprocess.run(["/usr/bin/diff", "-qr", scripts, destination / "Scripts"], check=True)
-    hooks = ["preinstall", "postinstall"] if pkg.name == INSTALL else ["preinstall"]
+    hooks = ["preinstall", "postinstall"] if pkg.name == INSTALL else ["postinstall"]
     require(info.get("auth") == "root", "Installer must require administrator approval.")
     for hook in hooks:
         require(info.find(f"scripts/{hook}") is not None, f"Missing {hook} hook.")
@@ -108,12 +110,16 @@ def build_packages(destination, signing=None):
         payload = temp / "payload"
         payload.mkdir()
         shutil.copytree(APP, payload / APP.name)
-        for name, suffix, hooks in [(INSTALL, "install", ["preinstall", "postinstall"]),
-                                    (REMOVE, "remove", ["remove"])]:
+        # Build removal first so the install package can retain the exact
+        # verified (and, for releases, signed) companion on the destination.
+        for name, suffix, hooks in [(REMOVE, "remove", ["remove"]),
+                                    (INSTALL, "install", ["preinstall", "postinstall"])]:
             scripts = temp / suffix
             scripts.mkdir()
             for hook in hooks:
-                shutil.copy2(RESOURCES / hook, scripts / ("preinstall" if hook == "remove" else hook))
+                shutil.copy2(RESOURCES / hook, scripts / ("postinstall" if hook == "remove" else hook))
+            if name == INSTALL:
+                shutil.copy2(destination / REMOVE, scripts / REMOVE)
             shutil.copy2(POLICY, scripts / POLICY.name)
             (scripts / "receipt").write_text(receipt)
             identifier = "local.chordrunner." + suffix

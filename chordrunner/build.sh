@@ -47,7 +47,7 @@ install -m 755 ui/chordrunner "$app/Contents/Resources/chordrunner"
 install -m 644 ui/Info.plist "$app/Contents/Info.plist"
 install -m 644 daemon/Info.plist "$helper/Contents/Info.plist"
 identity=${CHORDRUNNER_SIGN_IDENTITY:--}
-xcrun swiftc -target "$target" -warnings-as-errors -O Command.swift Shortcut.swift Owner.swift ui/Layout.swift ui/Receipt.swift installer/*.swift -o "$out/InstallerPolicy"
+xcrun swiftc -target "$target" -warnings-as-errors -O Command.swift Shortcut.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift installer/*.swift -o "$out/InstallerPolicy"
 codesign --force --options runtime --identifier local.chordrunner.installer-policy --sign "$identity" "$out/InstallerPolicy"
 codesign --force --options runtime --sign "$identity" "$helper"
 codesign --force --options runtime --identifier local.chordrunner.login-agent --sign "$identity" "$agent"
@@ -56,6 +56,6 @@ for item in "$out/InstallerPolicy" "$helper" "$agent" "$app"; do
     codesign --verify --strict "$item"
 done
 /usr/bin/python3 -IB tests/verify_build.py
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/Installer.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift ui/Installer.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
 "$out/management-tests" "$app"
 /usr/bin/python3 -IB installer/packages.py --check "$@"
