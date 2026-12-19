@@ -49,8 +49,10 @@ def main():
         return
     control = INSTALLED
     if args.action in ("install", "update"):
-        subprocess.run([ROOT / "build.sh"], check=True)
-        control = ROOT / "build" / "ChordRunner.app/Contents/Resources/chordrunner"
+        subprocess.run([ROOT / "package.sh", "--packages-only"], check=True)
+        subprocess.run(["/usr/bin/open", ROOT / "build/Install ChordRunner.pkg"], check=True)
+        print("Complete installation in macOS Installer, then open ChordRunner in Applications.")
+        return
     if not control.is_file():
         sys.exit("Install ChordRunner first.")
     os.execv(control, [str(control), *sys.argv[1:]])

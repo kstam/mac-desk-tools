@@ -14,11 +14,6 @@ private final class LaunchModel: ObservableObject {
             phase = .updating
             (ok, result) = await Control.run(["setup"])
         }
-        // The setup process ran from the Finder copy that it just replaced.
-        // Let it exit, then use the new root-owned executable for registration.
-        if ok && (result == "activate" || result == "resume") {
-            (ok, result) = await Control.run([result])
-        }
         switch (ok, result) {
         case (true, "ready"): phase = .ready
         case (true, "install"): phase = .install
@@ -26,7 +21,7 @@ private final class LaunchModel: ObservableObject {
             message = "Allow ChordRunner in General → Login Items & Extensions, then click Continue."
             phase = .attention
         default:
-            message = result
+            message = String(result.prefix(600))
             phase = .attention
         }
     }
@@ -44,11 +39,11 @@ struct LaunchWindow: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
-                    Text(installed ? "Set up ChordRunner" : "Move ChordRunner to Applications")
+                    Text(installed ? "Set up ChordRunner" : "Install ChordRunner")
                         .font(.title2.weight(.semibold))
                 }
                 if !installed {
-                    Text("Drag ChordRunner onto Applications in the disk image. For an update, choose Replace. Then open ChordRunner from Applications.")
+                    Text("Run Install ChordRunner.pkg, then open ChordRunner from Applications.")
                     HStack {
                         Spacer()
                         Button("Show Applications") {
@@ -65,7 +60,7 @@ struct LaunchWindow: View {
                         }
                     case .install, .attention:
                         if model.phase == .install {
-                            Text("The keyboard helper runs as root. Approve setup for this login account, then allow background activity and Input Monitoring for ChordRunnerHelper.")
+                            Text("The keyboard helper runs as root. Allow ChordRunner background activity in Login Items and Input Monitoring for ChordRunnerHelper.")
                             Text("Your shortcut runs the script as you, even while this Mac is locked.")
                                 .foregroundStyle(.secondary)
                         } else {

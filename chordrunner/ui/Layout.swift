@@ -67,63 +67,35 @@ struct Layout {
         }
     }
 
-    // Build 6 stored the login UID in the signed daemon definition. Accept
-    // this only for the outgoing installation during an explicit upgrade.
-    @discardableResult
-    func verify(_ command: Command, owner: uid_t? = nil, migrating: Bool = false) throws -> Bool {
-        try checkFiles(installed: owner != nil)
-        let legacy = try verifyJobs(owner: owner, migrating: migrating)
+    func verify(_ command: Command, installed: Bool = false) throws {
+        try checkFiles(installed: installed)
+        try verifyJobs()
         try command("/usr/bin/codesign", "--verify", "--deep", "--strict", root)
-        return legacy
     }
 
-    func verifyApproved(_ command: Command, owner: uid_t) throws {
-        try verify(command, owner: owner)
-        guard let receipt = try Receipt.read(), receipt == (try Receipt.forBundle(self)) else {
-            throw Failure("Open ChordRunner from Applications to finish setup before registering services.")
+    @discardableResult
+    func verifyApproved(_ command: Command, owner: uid_t) throws -> Receipt {
+        try verify(command, installed: true)
+        guard Owner.read() == owner else {
+            throw Failure("Run the ChordRunner installer from the intended login account. An existing installation belongs to its original account.")
         }
+        guard let receipt = try Receipt.read(), receipt == (try Receipt.forBundle(self)) else {
+            throw Failure("This copy does not match the installation receipt. Check the ChordRunner installer with your administrator.")
+        }
+        return receipt
     }
 
-    func verifyJobs(owner: uid_t?, migrating: Bool, readOwner: () -> uid_t? = { Owner.read() }) throws -> Bool {
+    func verifyJobs() throws {
         let info = try plist("Contents/Info.plist")
         let daemon = try plist(Self.daemonJob)
         let login = try plist(Self.agentJob)
         guard info["CFBundleIdentifier"] as? String == "local.chordrunner.settings",
               daemon["Label"] as? String == Self.helper,
               daemon["BundleProgram"] as? String == Self.detector,
-              daemon["Program"] == nil,
+              daemon["Program"] == nil, daemon["ProgramArguments"] == nil,
               login["Label"] as? String == Self.agent,
               login["BundleProgram"] as? String == Self.runner,
               login["Program"] == nil, login["ProgramArguments"] == nil
         else { throw Failure("Unexpected ChordRunner app or service definition.") }
-
-        let legacy = daemon["ProgramArguments"] != nil
-        if legacy {
-            guard migrating, let owner,
-                  daemon["ProgramArguments"] as? [String] == ["ChordRunnerHelper", String(owner)]
-            else { throw Failure("Unexpected helper arguments or a different installation account.") }
-        } else if let owner, readOwner() != owner {
-            throw Failure("Missing or invalid ChordRunner owner record, or a different installation account.")
-        }
-        return legacy
-    }
-
-    // Check every new executable against the corresponding installed signature.
-    // This also prevents an accidental switch back to ad hoc signing.
-    func requireSameSigner(as previous: Layout) throws {
-        func code(_ path: String) throws -> SecStaticCode {
-            var result: SecStaticCode?
-            guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &result) == errSecSuccess,
-                  let result else { throw Failure("Cannot read signature at \(path)") }
-            return result
-        }
-        for name in [Self.control, Self.runner, Self.detector] {
-            var requirement: SecRequirement?
-            guard SecCodeCopyDesignatedRequirement(try code(previous.path(name)), [], &requirement) == errSecSuccess,
-                  let requirement,
-                  SecStaticCodeCheckValidity(try code(path(name)), [], requirement) == errSecSuccess else {
-                throw Failure("The signing identity changed for \(name). The existing installation was left untouched.")
-            }
-        }
     }
 }

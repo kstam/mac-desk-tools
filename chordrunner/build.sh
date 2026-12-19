@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
+umask 022
 cd "$(dirname "$0")"
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --local-test ]; }; then
+    echo 'Usage: ./build.sh [--local-test]' >&2
+    exit 1
+fi
 out=build
 target="$(uname -m)-apple-macosx14.0"
 app="$out/ChordRunner.app"
@@ -23,9 +28,12 @@ xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Link.swift Set
 xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift ui/Recorder.swift tests/RecorderTests.swift -o "$out/recorder-tests"
 "$out/recorder-tests"
 
+xcrun swiftc -target "$target" -warnings-as-errors ui/Control.swift tests/ControlTests.swift -o "$out/control-tests"
+"$out/control-tests"
+
 xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift Link.swift Settings.swift RecordingLock.swift agent/*.swift -o "$agent"
 xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift Link.swift Keyboard.swift Owner.swift daemon/main.swift -o "$helper/Contents/MacOS/ChordRunnerHelper"
-xcrun swiftc -target "$target" -parse-as-library -warnings-as-errors -O Shortcut.swift Settings.swift RecordingLock.swift Owner.swift ui/*.swift -o "$app/Contents/MacOS/ChordRunner"
+xcrun swiftc -target "$target" -parse-as-library -warnings-as-errors -O Shortcut.swift Settings.swift RecordingLock.swift Command.swift Owner.swift ui/*.swift -o "$app/Contents/MacOS/ChordRunner"
 
 xcrun swift Icon.swift "$out/ChordRunner.iconset"
 iconutil -c icns "$out/ChordRunner.iconset" -o "$app/Contents/Resources/ChordRunner.icns"
@@ -35,12 +43,15 @@ install -m 755 ui/chordrunner "$app/Contents/Resources/chordrunner"
 install -m 644 ui/Info.plist "$app/Contents/Info.plist"
 install -m 644 daemon/Info.plist "$helper/Contents/Info.plist"
 identity=${CHORDRUNNER_SIGN_IDENTITY:--}
+xcrun swiftc -target "$target" -warnings-as-errors -O Command.swift Shortcut.swift Owner.swift ui/Layout.swift ui/Receipt.swift installer/*.swift -o "$out/InstallerPolicy"
+codesign --force --options runtime --identifier local.chordrunner.installer-policy --sign "$identity" "$out/InstallerPolicy"
 codesign --force --options runtime --sign "$identity" "$helper"
 codesign --force --options runtime --identifier local.chordrunner.login-agent --sign "$identity" "$agent"
 codesign --force --options runtime --sign "$identity" "$app"
-for item in "$helper" "$agent" "$app"; do
+for item in "$out/InstallerPolicy" "$helper" "$agent" "$app"; do
     codesign --verify --strict "$item"
 done
 /usr/bin/python3 -IB tests/verify_build.py
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/Installer.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/Installer.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
 "$out/management-tests" "$app"
+/usr/bin/python3 -IB installer/packages.py --check "$@"

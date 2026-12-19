@@ -30,7 +30,7 @@ enum Main {
         do {
             switch args[3] {
             case "register":
-                // The service CLI is also directly callable after Finder Replace.
+                // The service CLI is also directly callable outside setup.
                 try Layout.installed.verifyApproved(Command(), owner: getuid())
                 switch service.status {
                 case .notRegistered, .notFound: try service.register()

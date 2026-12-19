@@ -2,8 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-// Finder replaces the previous bundle before first launch. Keep the approved
-// signing requirements and build outside the app so they survive Replace.
+// Installer publishes the approved signing requirements and build outside the app.
 struct Receipt: Equatable {
     static let path = "/private/var/db/local.chordrunner.receipt"
     let build: Int

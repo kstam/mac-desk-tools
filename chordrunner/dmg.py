@@ -1,10 +1,12 @@
 """Finder window layout used by dmgbuild on the signing Mac."""
-files = ["build/ChordRunner.app"]
-symlinks = {"Applications": "/Applications"}
+from pathlib import Path
+
+packages = Path(defines["packages"])
+files = [str(packages / name) for name in ("Install ChordRunner.pkg", "Remove ChordRunner.pkg")]
 icon = "build/ChordRunner.app/Contents/Resources/ChordRunner.icns"
 background = "build/Install.png"
 window_rect = ((180, 160), (600, 340))
-icon_locations = {"ChordRunner.app": (144, 154), "Applications": (456, 154)}
-icon_size = 112
-text_size = 14
+icon_locations = {"Install ChordRunner.pkg": (160, 150), "Remove ChordRunner.pkg": (440, 150)}
+icon_size = 92
+text_size = 13
 format = "UDZO"

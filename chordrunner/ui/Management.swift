@@ -1,34 +1,10 @@
 import Foundation
 
-// Management runs as the login user. Only the fixed install/removal operations
-// use an administrator prompt. The agent and its script never run as root.
-struct Command {
-    var run: ([String]) throws -> (Int32, String) = { args in
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: args[0])
-        task.arguments = Array(args.dropFirst())
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-        try task.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        task.waitUntilExit()
-        return (task.terminationStatus, String(decoding: data, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    @discardableResult
-    func callAsFunction(_ args: String...) throws -> String {
-        let (code, output) = try run(args)
-        guard code == 0 else { throw Failure(output.isEmpty ? "\(args[0]) failed (\(code))" : output) }
-        return output
-    }
-}
-
 struct Management {
     var uid = getuid()
     var command = Command()
     var folder = Settings.folder
+    var home = NSHomeDirectory()
     var pause: () -> Void = { Thread.sleep(forTimeInterval: 0.25) }
     var installed = Layout.installed
     var statusFile: URL { folder.appendingPathComponent("status") }
@@ -86,7 +62,7 @@ struct Management {
     }
 
     func finishSetup(resume: Bool) throws {
-        // After Finder Replace, a service may still be settling even after
+        // After a package update, a service may still be settling even after
         // unregister completed. Never repeat a pending or approved request.
         var state = try service("helper", "register")
         if state == "settling" {
@@ -126,19 +102,15 @@ struct Management {
             guard source.root == installed.root else { throw Failure("Open ChordRunner from Applications.") }
             return try prepare(allowSetup: args == ["setup"])
         }
-        if args == ["install"] || args == ["update"] {
-            return try install(source, updating: args == ["update"])
-        }
-        if args == ["activate"] || args == ["resume"] {
-            guard source.root == installed.root else { throw Failure("Open ChordRunner from Applications.") }
-            try installed.verifyApproved(command, owner: uid)
-            try finishSetup(resume: args == ["resume"])
-            return "ready"
-        }
-        try installed.verify(command, owner: uid)
+        let receipt = try installed.verifyApproved(command, owner: uid)
         if args == ["status"] { return try status() }
         if args == ["uninstall"] { return try uninstall() }
-        if args.count == 3 && args.first == "configure" { return try configure(args[1], args[2]) }
+        if args.count == 3 && args.first == "configure" {
+            guard try prepareServices(receipt, allowSetup: true) == "ready" else {
+                throw Failure("Allow ChordRunner in Login Items & Extensions before saving.")
+            }
+            return try configure(args[1], args[2])
+        }
         throw Failure("Expected status, configure SHORTCUT SCRIPT, or uninstall.")
     }
 }

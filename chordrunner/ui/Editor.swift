@@ -1,32 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
 
-// Use the same configure operation as the CLI, independently of the checkout.
-enum Control {
-    static func process(_ args: [String]) -> Process {
-        let task = Process()
-        task.executableURL = Bundle.main.url(forResource: "chordrunner", withExtension: nil)
-        task.arguments = args
-        return task
-    }
-
-    static func run(_ args: [String]) async -> (Bool, String) {
-        await Task.detached {
-            let task = process(args)
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = pipe
-            do {
-                try task.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                task.waitUntilExit()
-                return (task.terminationStatus == 0,
-                        String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-            } catch { return (false, error.localizedDescription) }
-        }.value
-    }
-}
-
 @MainActor
 final class Editor: ObservableObject {
     @Published var chord = "" { didSet { edited() } }

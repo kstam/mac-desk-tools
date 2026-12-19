@@ -4,24 +4,18 @@ ChordRunner runs one executable when you press a shortcut on a supported USB Mag
 
 ## Install
 
-Use macOS 14 or later. Install as the login account that will use the shortcut, with administrator approval. Choose either the signed disk image or a source build.
+Use macOS 14 or later. The 1.5 package workflow needs an administrator to approve installation. On a managed Mac, check that your organization permits the software, privileged helper and Input Monitoring. If a security product blocks setup, stop and share its alert with your administrator.
 
 ### From a disk image
 
-Download the DMG and its matching `.sha256` file from [GitHub Releases](https://github.com/kstam/wd25-ddc/releases). In the download directory, run `shasum -a 256 -c ChordRunner-1.4.0-12-arm64.dmg.sha256`, substituting the filename for your build. Proceed only if the result is `OK`.
+These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
-On a managed Mac, check that your organization permits a keyboard helper with Input Monitoring. The package needs no Xcode, Python installation, Apple Account or private signing key. Use a build for your Mac’s architecture.
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.0-13-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
+2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
+3. Open **ChordRunner** from **Applications**. On first use click **Continue**, then follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
+4. Keep the DMG for its matching **Remove ChordRunner.pkg**. Eject the image.
 
-1. Close the ChordRunner settings window and open the **ChordRunner DMG**.
-2. Drag **ChordRunner** onto **Applications** in the Finder window. For an update choose **Replace**. Keep the app name unchanged.
-3. Eject the disk image. Open **ChordRunner** from **Applications**. On first launch click **Continue** and approve setup. After a replacement the app detects the new build and asks for administrator approval to secure the helper and refresh the services.
-4. On first install or reinstall, follow [Permissions](#permissions), review your shortcut and local script, and click **Save**. The Dell switch script is separate. See [setup](../setup/README.md). After an update check that the settings window reports **Listening**. If setup was interrupted, check the permissions and click **Save** to resume.
-
-Opening ChordRunner on the disk image shows instructions. Setup runs only from `/Applications/ChordRunner.app`. If you cancel setup after copying the app, reopen it in Applications to finish.
-
-A free Apple Development signature identifies a development build. It does not provide Developer ID distribution or notarization. Gatekeeper or company policy may block the app or its system helper. If blocked, stop and check with your administrator. Do not disable security controls.
-
-Use the installed command in place of `./bin/chordrunner` for configuration and status on a Mac without the repository.
+The destination Mac needs no Xcode, Python, Apple Account or signing key. For configuration and status, use the bundled command in place of `./bin/chordrunner`.
 
 ```sh
 /Applications/ChordRunner.app/Contents/Resources/chordrunner status
@@ -29,29 +23,30 @@ Use the installed command in place of `./bin/chordrunner` for configuration and 
 
 ### From source
 
-Install current Xcode Command Line Tools (`xcode-select --install`). Run source commands from the **ChordRunner directory** containing `build.sh`.
-
-Connect the keyboard to this Mac over USB. If you use a KVM, select this Mac first. Run the read-only check.
+Install Xcode Command Line Tools (`xcode-select --install`). Run these commands from the **ChordRunner directory**. Connect the supported USB Magic Keyboard to this Mac before running the read-only hardware check.
 
 ```sh
 ./bin/chordrunner check
+./build.sh
 ```
 
-The check looks for the Swift compiler and the exact USB keyboard model supported by the detector. It does not ask for permissions or read keystrokes. Bluetooth, built-in keyboards and other USB models will not trigger the shortcut. For other models, Apple Shortcuts can run a command while the Mac is unlocked.
+The build tests the app and temporary package contents without installing or requesting privileges. Bluetooth, built-in keyboards and other USB models will not trigger the shortcut. For other models use Apple Shortcuts while unlocked.
 
-Close any app with exclusive access to the keyboard. The installer builds and signs the app locally and asks for administrator approval using macOS. For an existing installation, see [Updates](#updates).
+To install from source on a signing Mac, set [both signing identities](#create-a-signed-disk-image), then run `./bin/chordrunner install` or `./bin/chordrunner update`. Both build signed packages and open macOS Installer. Complete the installer and open the app from Applications. A successful CLI exit means Installer opened. Keep the matching removal package from `build/` before rebuilding.
 
-```sh
-./bin/chordrunner install
-```
+### Local installer test
+
+Use this only on a Mac where local development, unsigned test packages, the privileged helper and Input Monitoring are explicitly permitted. On a managed Mac, confirm approval with IT first. If a previous attempt triggered a security alert or left a partial installation, stop and have IT review it before proceeding.
+
+From the ChordRunner directory, run `./build.sh --local-test`. This runs the same tests and keeps the verified **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It does not open Installer or change any services. Keep the pair on the build Mac. These packages are unsigned and must never be distributed.
+
+The app defaults to ad hoc signing. This requires no Apple Account and can produce a different signing identity on rebuild. A Mac may reject the helper even if Installer succeeds. For an approved test, open the install package in macOS Installer and follow the [setup steps](#from-a-disk-image) from step 3. Stop on any policy warning, blocked operation or signing mismatch.
 
 ### Permissions
 
-In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. The login agent and keyboard helper are registered by the installed app with `SMAppService`. The helper requires administrator approval. If installation stops at the approval message, approve it and continue with `configure`. Do not rerun `install`. You do not need to add the settings app to Open at Login.
+In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. The login agent and keyboard helper are registered by the installed app with `SMAppService`. The helper requires administrator approval. If prompted, approve the helper and click **Continue** in ChordRunner. Do not rerun Installer. You do not need to add the settings app to Open at Login.
 
 In **System Settings → Privacy & Security → Input Monitoring**, enable **ChordRunnerHelper**. If needed, use **⌘⇧G** in the file picker to add `/Applications/ChordRunner.app/Contents/Helpers/ChordRunnerHelper.app`. Check this permission after a rebuild or reinstall. The settings window and script runner do not need Input Monitoring. ChordRunner uses no Accessibility grant or virtual keyboard driver.
-
-The default local build uses an ad hoc signature. Apple requires notarization for apps containing launch daemons. Registration can fail on a Mac that rejects this build. The installer reports the error and does not create legacy jobs. Set `CHORDRUNNER_SIGN_IDENTITY` to sign with a local identity instead. Signing alone does not notarize the app.
 
 ## Test the shortcut
 
@@ -81,25 +76,21 @@ Replace the example path with your own trusted executable. Both interfaces valid
 
 ## Updates
 
-**Coming from 1.2.0 or earlier?** Before replacing the app in Finder, [remove it using the old version’s uninstaller](#remove). Those builds lack the separate owner record. Removal keeps your settings and script. Approve permissions again after installing the DMG.
+Run **Install ChordRunner.pkg** from the new DMG and reopen the app. The installer checks the owner, signing requirements and build before replacement, then checks the delivered app against the packaged receipt. It rejects a different signer, a downgrade or changed executables with a reused build number. Setup refreshes registered services in the user's session and leaves Input Monitoring alone. After an interruption, review the settings and click **Save** if the listener is stopped.
 
-Use Finder’s **Replace** and then launch the new app from Applications, or use `./bin/chordrunner update` from source with the original signing identity. Updates keep local settings and do not reset Input Monitoring. A change of signing identity may require [removal](#remove) and fresh approval.
+**Moving from a development or ad hoc build** to Developer ID changes the signing identity. Plan a one-time removal of the old version using its matching instructions before installing the new package. Retain the script and settings and expect fresh permissions. If an old installation was interrupted or blocked by enterprise security, have your administrator review it first. Do not overwrite an unverified copy or remove its records by hand.
 
-Finder replaces the bundle before ChordRunner can check it. The first approved setup records the signing requirements and build in `/private/var/db/local.chordrunner.receipt`. Subsequent setup checks the app, agent and helper against this record. A different signer, an older build or changed binaries under the same build number stop setup. Copy the approved build back to Applications to recover. Upgrades from 1.3.0 keep the existing owner and establish the first receipt on approval.
-
-The installer records the numeric login ID in `/private/var/db/local.chordrunner.owner`. Only root can change this record, which determines which login account can connect to the privileged helper. Each Mac gets its own record. Your script and shortcut remain in your home directory.
+The installer records the login ID in `/private/var/db/local.chordrunner.owner` and the approved build in `/private/var/db/local.chordrunner.receipt`. Only root can change these records. A temporary pending record binds the two installation stages to the same login and payload. The per-user activation marker only tracks service refreshes.
 
 ## Remove
 
-Quit ChordRunner. Use the uninstaller bundled with the installed app so the helper and login agent names match that build.
+For a package installation, quit the settings window. From the original login account, unregister both services and request removal of the helper’s Input Monitoring grant.
 
 ```sh
 /Applications/ChordRunner.app/Contents/Resources/chordrunner uninstall
 ```
 
-You can also run `./bin/chordrunner uninstall` from the source that installed it. Cancelling the administrator prompt leaves the listener and permission unchanged. After approval, the uninstaller stops both jobs, resets the helper’s Input Monitoring permission and removes the installed binaries and settings app. It keeps your settings and script.
-
-If removal stops because the app bundle contains an unexpected file, inspect the file and move it aside before retrying. If macOS cannot reset the permission, remove **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**. After installing a new build, approve its helper and configure both settings again.
+After the services stop, open **Remove ChordRunner.pkg** on the matching DMG and approve removal. It checks the installed build and login, refuses to remove a running helper or agent, and removes the verified app and protected records. It keeps your settings and script. Cancelling this second step leaves the app installed with its services stopped. If macOS could not reset the permission, remove **ChordRunnerHelper** in **System Settings → Privacy & Security → Input Monitoring**.
 
 ## Scope
 
@@ -117,13 +108,15 @@ This runs the [CLI and Swift tests](tests/), builds the [settings window](ui/), 
 
 ### Create a signed disk image
 
-On the signing Mac, install `uv` for the pinned `dmgbuild` packaging tool. Select your Apple Development certificate fingerprint from `security find-identity -v -p codesigning` and run the following command with that fingerprint.
+On the signing Mac, install `uv` for the pinned `dmgbuild` tool. Select [Developer ID Application and Developer ID Installer](https://developer.apple.com/help/glossary/developer-id-certificate/) identities from the same team using `security find-identity -v`. A Personal Team development certificate cannot sign the release packages.
 
 ```sh
-CHORDRUNNER_SIGN_IDENTITY="YOUR_CERTIFICATE_FINGERPRINT" ./package.sh
+export CHORDRUNNER_SIGN_IDENTITY="APPLICATION_CERTIFICATE_FINGERPRINT"
+export CHORDRUNNER_INSTALLER_IDENTITY="INSTALLER_CERTIFICATE_FINGERPRINT"
+./package.sh
 ```
 
-This builds for the current architecture, signs the disk image, mounts it read-only, verifies the app and Applications link, and prints the SHA-256 digest of the DMG under `build/`. Transfer only the DMG through an approved channel. The signature identifies the developer. The image contains no private key, owner record, shortcut settings or scripts from your home directory.
+The script builds for the current architecture. It verifies the signatures, package payload, installer hooks and removal package, then mounts the image read-only and compares both packages. Output goes to `build/`. Signing alone does not notarize software. Before distribution, follow [Apple’s notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and regenerate the checksum after stapling, since stapling changes the DMG.
 
 ## Hardware test
 

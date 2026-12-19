@@ -2,14 +2,22 @@
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 
 class SourceTests(unittest.TestCase):
     def setUp(self):
         path = Path(__file__).resolve().parents[1] / "bin/chordrunner"
         self.main = runpy.run_path(str(path))["main"]
+
+    @patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, ["package.sh"]))
+    def test_failed_build_does_not_open_an_old_installer(self, run):
+        with patch("sys.argv", ["chordrunner", "install"]), self.assertRaises(subprocess.CalledProcessError):
+            self.main()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][0].name, "package.sh")
 
     @patch("os.execv")
     @patch("subprocess.run")
@@ -20,12 +28,17 @@ class SourceTests(unittest.TestCase):
             with self.subTest(args=args), patch("sys.argv", ["chordrunner", *args]):
                 run.reset_mock()
                 execute.reset_mock()
-                self.main()
-                executable, argv = execute.call_args.args
-                self.assertEqual(argv, [os.fspath(executable), *args])
+                with patch("builtins.print"):
+                    self.main()
                 if args[0] in ("install", "update"):
-                    self.assertIn("build/ChordRunner.app", str(executable))
-                    run.assert_called_once()
+                    root = Path(__file__).resolve().parents[1]
+                    self.assertEqual(run.call_args_list, [
+                        call([root / "package.sh", "--packages-only"], check=True),
+                        call(["/usr/bin/open", root / "build/Install ChordRunner.pkg"], check=True),
+                    ])
+                    execute.assert_not_called()
                 else:
+                    executable, argv = execute.call_args.args
+                    self.assertEqual(argv, [os.fspath(executable), *args])
                     self.assertEqual(str(executable), "/Applications/ChordRunner.app/Contents/Resources/chordrunner")
                     run.assert_not_called()

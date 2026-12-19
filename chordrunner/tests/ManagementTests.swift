@@ -13,15 +13,15 @@ enum ManagementTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let source = Layout(root: URL(fileURLWithPath: CommandLine.arguments[1]).path)
         try source.verify(Command())
-        try testFirstLaunch(source)
+        try testPackagePolicy(source)
         try testLifecycle(root)
         try testActivation(root)
-        try testTransaction(root, source)
+        try testRefresh(root, source)
         try testBundle(root, source)
-        print("Owner, service lifecycle, staged installation and upgrade checks passed")
+        print("Owner, service lifecycle, package policy and upgrade checks passed")
     }
 
-    static func testFirstLaunch(_ app: Layout) throws {
+    static func testPackagePolicy(_ app: Layout) throws {
         let value = try Receipt.forBundle(app)
         let old = Receipt(build: value.build - 1, signer: value.signer, payload: value.payload)
         let different = Receipt(build: old.build, signer: String(repeating: "0", count: 64), payload: old.payload)
@@ -31,25 +31,50 @@ enum ManagementTests {
             precondition(Receipt.parse(bad) == nil)
         }
         for uid: uid_t in [501, 502, 1234567] {
-            func plan(_ owner: uid_t?, _ receipt: Receipt?, _ protected: Bool) throws -> String {
-                try Management.launchPlan(owner: owner, uid: uid, previous: receipt,
-                                          current: value, protected: protected)
+            let policy = PackagePolicy(uid: uid, expected: value)
+            func install(_ owner: uid_t?, _ record: Receipt?, _ existing: Receipt?, _ staged: String? = nil) throws {
+                try policy.checkInstall(owner: owner, previous: record, existing: existing, staged: staged)
             }
-            let first = try plan(nil, nil, false)
-            let migration = try plan(uid, nil, false)
-            let replace = try plan(uid, old, false)
-            let recopy = try plan(uid, value, false)
-            let normal = try plan(uid, value, true)
-            precondition(first == "install" && migration == "update" && replace == "update")
-            precondition(recopy == "update" && normal == "ready")
-            rejects("account") { _ = try plan(uid + 1, nil, true) }
-            rejects("missing") { _ = try plan(nil, old, false) }
-            rejects("identity") { _ = try plan(uid, different, false) }
-            rejects("different contents") { _ = try plan(uid, changed, false) }
+            try install(nil, nil, nil)
+            try install(uid, old, old)
+            try install(uid, value, value)
+            try install(uid, old, value, policy.pending)
+            try install(nil, nil, value, policy.pending)
+            try policy.checkDelivery(staged: policy.pending, delivered: value)
+            let other = PackagePolicy(uid: uid + 1, expected: value)
+            rejects("changed") { try policy.checkDelivery(staged: other.pending, delivered: value) }
+            rejects("changed") { try policy.checkDelivery(staged: policy.pending, delivered: changed) }
+            rejects("changed") { try policy.checkDelivery(staged: nil, delivered: value) }
+            rejects("account") { try install(uid + 1, old, old) }
+            rejects("missing") { try install(nil, old, old) }
+            rejects("incomplete") { try install(uid, old, nil) }
+            rejects("records") { try install(uid, old, value) }
+            rejects("records") { try install(nil, nil, value) }
+            rejects("identity") { try install(uid, different, different) }
+            rejects("different contents") { try install(uid, changed, changed) }
             rejects("older") { try old.checkUpgrade(from: value) }
+            func removal(_ agent: Int32, _ helper: Int32) throws {
+                var jobs = ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)"]
+                let command = Command { args in
+                    let job = jobs.removeFirst()
+                    precondition(args == ["/bin/launchctl", "print", job])
+                    return (jobs.isEmpty ? helper : agent, "")
+                }
+                try policy.checkRemoval(owner: uid, previous: value, existing: value, command: command)
+                precondition(jobs.isEmpty)
+            }
+            try removal(113, 113)
+            rejects("Unregister") { try removal(0, 113) }
+            rejects("Unregister") { try removal(113, 0) }
+            rejects("Cannot confirm") { try removal(1, 113) }
+            rejects("Cannot confirm") { try removal(113, 9) }
+            let unused = Command { _ in fatalError("Check owner and receipt before querying services") }
+            rejects("matching") { try other.checkRemoval(owner: uid, previous: value, existing: value, command: unused) }
+            rejects("matching") { try policy.checkRemoval(owner: uid, previous: value, existing: old, command: unused) }
         }
-        rejects("changed during setup") {
-            _ = try Management().installScript(app, receipt: changed, updating: true, createOwner: false)
+        for invalid: uid_t in [0, 500, .max] {
+            let policy = PackagePolicy(uid: invalid, expected: value)
+            rejects("Sign in") { try policy.checkInstall(owner: nil, previous: nil, existing: nil, staged: nil) }
         }
     }
 
@@ -58,7 +83,7 @@ enum ManagementTests {
             ("unregistered", false, true, 2), ("unregistered", true, false, 1),
             ("enabled", true, true, 1), ("approval", false, false, 1), ("missing", false, false, 1)
         ] {
-            var control = Management(folder: folder, pause: {})
+            var control = Management(folder: folder, home: folder.path, pause: {})
             var attempts = 0
             control.command = Command { args in
                 if args[1] == "print" { return (running ? 0 : 1, "") }
@@ -75,7 +100,7 @@ enum ManagementTests {
         let config = folder.appendingPathComponent("config.json")
         try Data().write(to: config)
         defer { try? FileManager.default.removeItem(at: config) }
-        var control = Management(folder: folder, pause: {})
+        var control = Management(folder: folder, home: folder.path, pause: {})
         var registered = [String]()
         control.command = Command { args in
             if args[1] == "print" { return (1, "") }
@@ -101,7 +126,6 @@ enum ManagementTests {
         control.pause = { if ready { write() } }
         control.command = Command { args in
             calls.append(args)
-            if args[0] == "/usr/bin/osascript" { throw Failure("cancelled") }
             if args[1] == "--service" { return (0, states[args[2]]!) }
             if args[1] == "print" {
                 if !loaded { return (1, "") }
@@ -125,14 +149,17 @@ enum ManagementTests {
         rejects("still stopping") { try control.waitForRemoval() }
         calls.removeAll()
         write()
-        rejects("cancelled") { _ = try control.uninstall() }
-        precondition(calls.count == 1 && FileManager.default.fileExists(atPath: status.path))
-        let removal = calls[0][3]
-        try Command()("/bin/sh", "-n", "-c", removal)
-        var rest = removal[...]
-        for step in ["agent unregister", "helper unregister", "tccutil", "/bin/rm -f", Owner.path] {
-            rest = rest[rest.range(of: step)!.upperBound...]
-        }
+        rejects("still stopping") { _ = try control.uninstall() }
+        precondition(!calls.contains { $0.contains("reset") })
+        precondition(FileManager.default.fileExists(atPath: status.path))
+        states = ["helper": "unregistered", "agent": "unregistered"]
+        calls.removeAll()
+        let message = try control.uninstall()
+        precondition(message.contains("Remove ChordRunner.pkg"))
+        precondition(calls[0].suffix(2) == ["agent", "unregister"])
+        precondition(calls[1].suffix(2) == ["helper", "unregister"])
+        precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+        write()
         for state in ["approval", "missing", "unregistered"] {
             calls.removeAll()
             states["helper"] = state
@@ -165,63 +192,38 @@ enum ManagementTests {
         rejects("Stopped") { _ = try control.status() }
     }
 
-    // Exercise the actual shell transaction in a disposable folder. Replace
-    // only the root checks, service calls and system owner path.
-    static func testTransaction(_ folder: URL, _ source: Layout) throws {
-        let run = Command()
-        let dest = Layout(root: folder.appendingPathComponent("Test.app").path)
-        let manager = Management(uid: 502, installed: dest)
-        let owner = folder.appendingPathComponent("owner")
-        let user = "/bin/launchctl asuser 502 /usr/bin/sudo -n -H -u '#502'"
-        let receipt = folder.appendingPathComponent("receipt")
-        let expected = try Receipt.forBundle(source)
-        func simulate(_ update: Bool, finder: Bool = false, fail: String? = nil) throws {
-            var script = try manager.installScript(finder ? dest : source, receipt: expected,
-                                                   updating: update, createOwner: !update, finder: finder)
-                .replacingOccurrences(of: Receipt.path, with: "\"\(receipt.path)\"")
-                .replacingOccurrences(of: Owner.path, with: "\"\(owner.path)\"")
-                .replacingOccurrences(of: user + " /bin/cat", with: "/bin/cat")
-                .replacingOccurrences(of: "test \"$(/usr/bin/stat -f %u .)\" = 0", with: "test -d .")
-            script = script.components(separatedBy: "\n").map {
-                $0.hasPrefix(user) && $0.contains("--service") ? ":" : $0
-            }.joined(separator: "\n")
-            for forbidden in ["/Applications/", Receipt.path, Owner.path, "--service", "sudo", "launchctl", "tccutil"] {
-                precondition(!script.contains(forbidden))
+    static func testRefresh(_ folder: URL, _ source: Layout) throws {
+        let receipt = try Receipt.forBundle(source)
+        var states = ["helper": "enabled", "agent": "enabled"]
+        var changes = [String]()
+        var control = Management(folder: folder, home: folder.path, pause: {})
+        control.command = Command { args in
+            if args[1] == "print" { return (1, "") }
+            let kind = args[2], action = args[3]
+            if action != "status" {
+                changes.append(kind + " " + action)
+                states[kind] = action == "register" ? "enabled" : "unregistered"
             }
-            if let fail { script = script.replacingOccurrences(of: fail, with: "/usr/bin/false #") }
-            try run("/bin/sh", "-eu", "-c", script)
+            return (0, states[kind]!)
         }
-        rejects { try simulate(false, fail: "/usr/bin/codesign") }
-        precondition(!dest.exists && !FileManager.default.fileExists(atPath: owner.path))
-        let publish = "/bin/mv -f \"$stage/receipt\""
-        rejects { try simulate(false, fail: publish) }
-        precondition(!dest.exists && !FileManager.default.fileExists(atPath: owner.path))
-        precondition(!FileManager.default.fileExists(atPath: receipt.path))
-        try simulate(false)
-        let value = try String(contentsOf: owner, encoding: .utf8)
-        precondition(value == "502\n")
-        try dest.verify(run)
-        let marker = dest.path(".DS_Store")
-        try Data().write(to: URL(fileURLWithPath: marker))
-        rejects { try simulate(true, fail: "/bin/mv \"$stage/ChordRunner.app\"") }
-        precondition(FileManager.default.fileExists(atPath: marker))
-        try "previous\n".write(to: receipt, atomically: true, encoding: .utf8)
-        for finder in [false, true] {
-            rejects { try simulate(true, finder: finder, fail: publish) }
-            let record = try String(contentsOf: receipt, encoding: .utf8)
-            let remaining = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            precondition(record == "previous\n" && FileManager.default.fileExists(atPath: marker))
-            precondition(!remaining.contains { $0.hasPrefix(".chordrunner-") })
-            try dest.verify(run)
+        func expect(_ plan: String, setup: Bool = false) throws {
+            let result = try control.prepareServices(receipt, allowSetup: setup)
+            precondition(result == plan)
         }
-        try simulate(true)
-        precondition(!FileManager.default.fileExists(atPath: marker))
-        try dest.verify(run)
-        try simulate(true, finder: true)
-        let text = try String(contentsOf: receipt, encoding: .utf8)
-        let approved = try Receipt.forBundle(dest)
-        precondition(Receipt.parse(text) == approved)
-        try run("/usr/bin/diff", "-qr", source.root, dest.root)
+        try expect("update")
+        states["agent"] = "approval"
+        try expect("permissions", setup: true)
+        precondition(changes.isEmpty)
+        states["agent"] = "enabled"
+        try expect("ready", setup: true)
+        precondition(changes == ["agent unregister", "helper unregister", "helper register"])
+        changes.removeAll()
+        try expect("ready")
+        precondition(changes.isEmpty)
+        states["helper"] = "unregistered"
+        try expect("install")
+        try expect("ready", setup: true)
+        precondition(changes == ["helper register"])
     }
 
     static func testBundle(_ folder: URL, _ source: Layout) throws {
@@ -235,31 +237,11 @@ enum ManagementTests {
         let ownerFile = folder.appendingPathComponent("owner")
         try "501\n".write(to: ownerFile, atomically: true, encoding: .utf8)
         precondition(Owner.read(ownerFile.path) == nil) // Not owned by root.
-        try fm.createDirectory(at: copy, withIntermediateDirectories: false)
-        let stage = try source.stageCommands(reader: "")
-        let cd = "cd \"$1\"\n"
-        rejects { try run("/bin/sh", "-eu", "-c", cd + stage.replacingOccurrences(of: "/usr/bin/shasum", with: "/usr/bin/false"), "test", copy.path) }
-        try run("/bin/sh", "-eu", "-c", cd + stage, "test", copy.path)
+        try fm.copyItem(at: URL(fileURLWithPath: source.root), to: copy)
         try target.verify(run)
-        try target.requireSameSigner(as: source)
-        let receipt = try Receipt.forBundle(source)
+        rejects("permissions") { try target.checkFiles(installed: true) }
         for uid: uid_t in [501, 502, 1234567] {
             precondition(Owner.parse("\(uid)\n") == uid)
-            let legacy = try target.verifyJobs(owner: uid, migrating: false) { uid }
-            precondition(!legacy)
-            rejects("account") { _ = try target.verifyJobs(owner: uid, migrating: false) { uid + 1 } }
-            rejects("account") { _ = try target.verifyJobs(owner: uid, migrating: false) { nil } }
-            let control = Management(uid: uid, installed: target)
-            for (update, create) in [(false, true), (true, true), (true, false)] {
-                let script = try control.installScript(source, receipt: receipt, updating: update, createOwner: create)
-                try run("/bin/sh", "-n", "-c", script)
-                precondition(!script.contains("tccutil") && !script.contains("swiftc"))
-                precondition(script.contains("agent unregister") == update)
-                precondition(script.contains("printf '%s\\n' \(uid) >") == create)
-                if update {
-                    precondition(script.range(of: "codesign")!.upperBound < script.range(of: "agent unregister")!.lowerBound)
-                }
-            }
         }
         let metadata = copy.appendingPathComponent(".DS_Store")
         try Data().write(to: metadata)
@@ -276,14 +258,10 @@ enum ManagementTests {
         }
         for change in [["Label": "other"], ["Program": "/other"], ["BundleProgram": "Contents/other"]] {
             try edit(change)
-            rejects { _ = try target.verifyJobs(owner: nil, migrating: false) }
+            rejects { _ = try target.verifyJobs() }
         }
         try edit(["ProgramArguments": ["ChordRunnerHelper", "501"]])
-        let legacy = try target.verifyJobs(owner: 501, migrating: true)
-        precondition(legacy)
-        rejects { _ = try target.verifyJobs(owner: 502, migrating: true) }
-        rejects { _ = try target.verifyJobs(owner: 501, migrating: false) }
-        rejects { _ = try target.verifyJobs(owner: nil, migrating: false) }
+        rejects { try target.verifyJobs() }
         try fm.removeItem(at: jobURL)
         try fm.createSymbolicLink(atPath: jobURL.path, withDestinationPath: source.path(Layout.daemonJob))
         rejects { try target.checkFiles(installed: false) }
