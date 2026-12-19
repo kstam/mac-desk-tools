@@ -38,7 +38,8 @@ func run() throws {
         print(try Receipt.forBundle(source).text, terminator: "")
         return
     }
-    guard args.count == 3, args[2] == "/", geteuid() == 0 else {
+    let preflight = args.count == 2 && args[1] == "preflight" && geteuid() != 0
+    guard preflight || (args.count == 3 && args[2] == "/" && geteuid() == 0) else {
         throw Failure("Run the package using macOS Installer on the startup volume.")
     }
     var console = stat()
@@ -49,6 +50,18 @@ func run() throws {
     let resources = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
     let raw = try String(contentsOf: resources.appendingPathComponent("receipt"), encoding: .utf8)
     guard let expected = Receipt.parse(raw) else { throw Failure("Invalid package receipt.") }
+    if preflight {
+        // The local build runs this read-only check as the login user.
+        // An interrupted delivery needs the original install package.
+        guard !Layout(root: pendingPath).exists else {
+            throw Failure("An installation is pending. Check the original package before proceeding.")
+        }
+        if !app.exists && !Layout(root: Owner.path).exists && !Layout(root: Receipt.path).exists { return }
+        let previous = try app.verifyApproved(command, owner: uid)
+        try expected.checkUpgrade(from: previous)
+        print("The installed ChordRunner receipt is compatible with this package.")
+        return
+    }
     let policy = PackagePolicy(uid: uid, expected: expected)
     let owner = Owner.read()
     if owner == nil && Layout(root: Owner.path).exists { throw Failure("Invalid owner record.") }

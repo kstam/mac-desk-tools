@@ -35,7 +35,11 @@ final class Editor: ObservableObject {
     private var monitor: Any?
     private var pause: FileHandle?
     private var draft: Settings { Settings(shortcut: chord, script: path) }
-    var canSave: Bool { !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty && (draft != baseline || !online) }
+    var launchFailed: Bool { detail.hasPrefix(ListenerJobs.failurePrefix) }
+    var canSave: Bool {
+        !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty &&
+            (draft != baseline || (!online && !launchFailed))
+    }
 
     var inputDenied: Bool { detail.hasPrefix(KeyboardStatus.denied) }
     var checkingAccess: Bool { checking || (access == nil && accessError == nil) }
@@ -51,7 +55,7 @@ final class Editor: ObservableObject {
         }
     }
     var testAvailable: Bool {
-        !busy && !recording && !conflict && !chord.isEmpty &&
+        !busy && !recording && !conflict && !launchFailed && !chord.isEmpty &&
         (original == nil || baseline.script == "/usr/bin/true") &&
         (path.isEmpty || path == "/usr/bin/true")
     }
@@ -63,6 +67,7 @@ final class Editor: ObservableObject {
             if checkingAccess { return "Checking…" }
             return accessError == nil ? "Input Monitoring required" : "Check Input Monitoring"
         }
+        if launchFailed { return "Launch failed" }
         if path.isEmpty { return "Choose a script" }
         if chord.isEmpty { return "Record a shortcut" }
         if KeyboardStatus.isFailure(detail) { return "Keyboard unavailable" }
@@ -101,10 +106,13 @@ final class Editor: ObservableObject {
         load()
         detail = output.components(separatedBy: "\n").first ?? ""
         online = running && detail.hasPrefix("Listening")
+        if launchFailed { testing = false }
         status = online ? "Listening" : "Stopped"
         if online {
             accessError = nil
-            if error?.hasPrefix(KeyboardStatus.denied) == true { error = nil }
+            if error?.hasPrefix(KeyboardStatus.denied) == true || error?.hasPrefix(ListenerJobs.failurePrefix) == true {
+                error = nil
+            }
         } else if recheck || (access == nil && accessError == nil) {
             await checkAccess()
         }
@@ -137,8 +145,25 @@ final class Editor: ObservableObject {
     }
 
     private func showFailure(_ message: String) {
-        // Only keyboard diagnostics are already visible outside the error field.
-        error = KeyboardStatus.isFailure(message) && message == detail ? nil : message
+        error = (KeyboardStatus.isFailure(message) || launchFailed) && message == detail ? nil : message
+    }
+
+    func repair() async {
+        guard launchFailed && !busy && !recording && !conflict else { return }
+        busy = true
+        revision += 1
+        error = nil
+        status = "Repairing…"
+        let (ok, message) = await run(["repair"])
+        busy = false
+        await refresh(recheck: true)
+        if !ok {
+            if launchFailed && message.hasPrefix(ListenerJobs.failurePrefix) {
+                error = "Repair did not restore the listener. Share the service name and launch error with your administrator."
+            } else {
+                showFailure(message)
+            }
+        }
     }
 
     func revealHelper() {
@@ -159,11 +184,13 @@ final class Editor: ObservableObject {
         detail = ""
         status = "Applying…"
         online = false
+        testing = false
         let submitted = draft
         let (ok, message) = await run(["configure", submitted.shortcut, submitted.script])
         busy = false
         load(force: true)
-        saved = ok
+        // A corrected script can be saved while launchd still needs repair.
+        saved = ok || (message.hasPrefix(ListenerJobs.failurePrefix) && baseline == submitted)
         // Configure persists settings before attempting to open the keyboard.
         // Keep this test armed through a denial only if the saved pair matches.
         testing = baseline == submitted && submitted.script == "/usr/bin/true" &&

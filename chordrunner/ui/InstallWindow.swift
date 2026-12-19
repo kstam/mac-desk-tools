@@ -16,7 +16,8 @@ private final class LaunchModel: ObservableObject {
         }
         switch (ok, result) {
         case (true, "ready"): phase = .ready
-        case (false, _) where KeyboardStatus.isFailure(result): phase = .ready
+        case (false, _) where KeyboardStatus.isFailure(result) || result.hasPrefix(ListenerJobs.failurePrefix):
+            phase = .ready
         case (true, "install"): phase = .install
         case (true, "permissions"):
             message = "Allow ChordRunner in General → Login Items & Extensions, then click Continue."

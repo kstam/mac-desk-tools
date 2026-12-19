@@ -15,7 +15,7 @@ enum SetupTests {
 
         var permission = "unknown"
         var listener = "Stopped. ChordRunner agent: missing"
-        var opened = 0, requests = 0, retries = 0, saves = 0
+        var opened = 0, requests = 0, retries = 0, saves = 0, repairs = 0
         var blocked = false
         var saveFailure: String?
         let model = Editor(file: file) { args in
@@ -30,6 +30,11 @@ enum SetupTests {
                 retries += 1
                 listener = blocked ? denial : "Listening"
                 return (!blocked, listener)
+            case "repair":
+                repairs += 1
+                if blocked { return (false, listener) }
+                listener = "Listening"
+                return (true, listener)
             case "configure":
                 precondition(args == ["configure", "ctrl+opt+cmd+k", "/usr/bin/true"])
                 saves += 1
@@ -103,6 +108,43 @@ enum SetupTests {
         listener = "Listening. Last script exit 0"
         await model.refresh()
         precondition(model.testMessage?.contains("passed") == true)
+        // A failed helper should not lead to another Save or silently
+        // submit a draft when the user repairs the saved listener.
+        let failed = ListenerJobs.failurePrefix + "the keyboard helper (launchd exit 78)."
+        saveFailure = failed
+        await model.save(test: true)
+        precondition(model.launchFailed && !model.online)
+        listener = "Listening. Last script exit 0"
+        await model.refresh()
+        precondition(model.online && model.testMessage == nil)
+        listener = failed
+        await model.refresh()
+        precondition(model.title == "Launch failed" && !model.canSave && !model.testAvailable)
+        await model.refresh(recheck: true)
+        precondition(repairs == 0)
+        model.path = "/usr/bin/false"
+        blocked = true
+        await model.repair()
+        precondition(model.error?.contains("administrator") == true && !model.online)
+        blocked = false
+        await model.repair()
+        precondition(model.online && model.error == nil && repairs == 2 && saves == 5)
+        precondition(model.path == "/usr/bin/false" && model.canSave)
+        // Repair reads the saved path, so a missing script must be correctable
+        // even when launchd cannot start the helper.
+        let removed = Settings(shortcut: model.chord, script: folder.appendingPathComponent("gone").path)
+        try JSONEncoder().encode(removed).write(to: file)
+        model.load(force: true)
+        listener = failed
+        await model.refresh()
+        precondition(!model.canSave && model.launchFailed)
+        model.path = "/usr/bin/true"
+        precondition(model.canSave)
+        await model.save()
+        let corrected = try Settings.read(file)
+        precondition(corrected.script == "/usr/bin/true" && model.saved && model.launchFailed)
+        await model.repair()
+        precondition(model.online && model.testMessage == nil && repairs == 3 && saves == 6)
         print("Input Monitoring, listener recovery and shortcut test checks passed")
     }
 }

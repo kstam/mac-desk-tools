@@ -148,7 +148,15 @@ struct SettingsWindow: View {
                 Text("Saves /usr/bin/true and clears the last result.").font(.callout)
             }
         }
-        if let message = model.testMessage {
+        if model.launchFailed {
+            Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Repair Listener") { Task { await model.repair() } }
+                    .disabled(model.busy || model.recording || model.conflict)
+                Text("Uses your saved settings. macOS may ask for approval again.").font(.callout)
+            }
+        } else if let message = model.testMessage {
             Text(message).textSelection(.enabled)
         } else if model.online && model.detail != "Listening" {
             Text(model.detail).textSelection(.enabled)

@@ -16,6 +16,7 @@ enum ManagementTests {
         try testPackagePolicy(source)
         try testRemovalPackage(root, receipt: Receipt.forBundle(source))
         try testLifecycle(root)
+        try testLaunchRepair(root)
         try testActivation(root)
         try testInputAccess(root)
         try testRefresh(root, source)
@@ -204,18 +205,20 @@ enum ManagementTests {
         var resetCode: Int32 = 0
         var loaded = false
         var pid = true
+        var agentPID = 123
         var ready = true
         var control = Management(folder: folder)
         let status = control.statusFile
-        let write = { try! "Listening\n".write(to: status, atomically: true, encoding: .utf8) }
+        let write = { try! "\(agentPID)\nListening\n".write(to: status, atomically: true, encoding: .utf8) }
         control.pause = { if ready { write() } }
         control.command = Command { args in
             calls.append(args)
+            if args[1] == "kickstart" { agentPID += 1 }
             if args[0] == "/usr/bin/tccutil" { return (resetCode, "") }
             if args[1] == "--service" { return (0, states[args[2]]!) }
             if args[1] == "print" {
                 if !loaded { return (missing, "") }
-                return (0, pid ? "job\n\tpid = 123\n}" : "\tstate = spawn scheduled\n\tlast exit code = 78")
+                return (0, pid ? "job\n\tpid = \(agentPID)\n}" : "\tstate = spawn scheduled\n\tlast exit code = 78")
             }
             return (0, "")
         }
@@ -248,13 +251,13 @@ enum ManagementTests {
         let message = try control.uninstall()
         precondition(message.contains("Remove ChordRunner.pkg"))
         precondition(calls[0].suffix(2) == ["agent", "unregister"])
-        precondition(calls[1].suffix(2) == ["helper", "unregister"])
+        precondition(calls.contains { $0.suffix(2) == ["helper", "unregister"] })
         precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
         calls.removeAll()
         let reply = try control.uninstall(forInstaller: true)
         precondition(reply == "services-stopped")
         precondition(calls[0].suffix(2) == ["agent", "unregister"])
-        precondition(calls[1].suffix(2) == ["helper", "unregister"])
+        precondition(calls.contains { $0.suffix(2) == ["helper", "unregister"] })
         precondition(calls.last == ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
         resetCode = 1
         let failedReset = try control.uninstall(forInstaller: true)
@@ -283,6 +286,11 @@ enum ManagementTests {
             precondition(result.hasPrefix("Listening"))
             precondition(calls.contains { $0.contains("kickstart") } == existing)
         }
+        // A late success from the outgoing agent must not satisfy a fresh test.
+        let stale = "\(agentPID)\nListening. Last script exit 0\n"
+        control.pause = { try! stale.write(to: status, atomically: true, encoding: .utf8) }
+        rejects("did not report") { _ = try control.startAgent() }
+        rejects("Stopped") { _ = try control.status() }
         control.pause = { if ready { write() } }
         ready = false
         rejects("did not report") { _ = try control.startAgent() }
@@ -290,7 +298,7 @@ enum ManagementTests {
         pid = false
         rejects("exited") { _ = try control.startAgent() }
         rejects("Stopped") { _ = try control.status() }
-        try Data(KeyboardStatus.denied.utf8).write(to: status)
+        try Data("\(agentPID)\n\(KeyboardStatus.denied)".utf8).write(to: status)
         rejects(KeyboardStatus.denied) { _ = try control.status() }
         let config = folder.appendingPathComponent("config.json")
         try Settings(shortcut: "cmd+ctrl+j", script: "/usr/bin/true").save(config)
@@ -307,13 +315,115 @@ enum ManagementTests {
         precondition(!calls.contains { $0.contains("configure") || $0.contains("register") })
     }
 
+    static func testLaunchRepair(_ folder: URL) throws {
+        let failed = """
+        job = {
+        \tstate = spawn scheduled
+        \tlast exit code = 78: EX_CONFIG
+        \t\tstate = active
+        \tjob state = spawn failed
+        }
+        """
+        let running = "job = {\n\tpid = 123\n\tlast exit code = 78: EX_CONFIG\n\tjob state = running\n}"
+        let idle = "job = {\n\tstate = not running\n\tjob state = uninitialized\n}"
+        let config = folder.appendingPathComponent("config.json")
+        let settings = Settings(shortcut: "ctrl+opt+cmd+k", script: "/usr/bin/true")
+        try settings.save(config)
+        defer { try? FileManager.default.removeItem(at: config) }
+        var control = Management(folder: folder, pause: {})
+        let status = control.statusFile
+        defer { try? FileManager.default.removeItem(at: status) }
+        let agent = control.agentJob
+        var jobs = ["agent": failed, "helper": idle]
+        var states = ["agent": "enabled", "helper": "enabled"]
+        var actions = [String]()
+        var pending: String?
+        var approve = true
+        control.command = Command { args in
+            if args[1] == "print" {
+                guard let record = jobs[args[2] == agent ? "agent" : "helper"] else { return (113, "") }
+                return (0, record)
+            }
+            precondition(args[1] == "--service")
+            let kind = args[2], action = args[3]
+            if action == "status" { return (0, states[kind]!) }
+            // Services.swift returns immediately for an already removed job.
+            if action == "unregister" && states[kind] == "unregistered" { return (0, "") }
+            actions.append("\(kind) \(action)")
+            if action == "unregister" {
+                // A completed unregister may leave launchd holding the job.
+                precondition(pending == nil)
+                pending = kind
+                states[kind] = "unregistered"
+            } else if kind == "helper" {
+                precondition(jobs.isEmpty && pending == nil)
+                states[kind] = approve ? "enabled" : "approval"
+                if approve { jobs[kind] = idle }
+            } else {
+                precondition(states["helper"] == "enabled" && jobs["helper"] == idle)
+                states[kind] = "enabled"
+                jobs = ["agent": running, "helper": running]
+                try "123\nListening\n".write(to: status, atomically: true, encoding: .utf8)
+            }
+            return (0, states[kind]!)
+        }
+        try? FileManager.default.removeItem(at: status)
+        rejects("login agent (launchd exit 78)") { _ = try control.status() }
+        try "123\nListening. Last script exit 0\n".write(to: status, atomically: true, encoding: .utf8)
+        rejects("login agent") { _ = try control.startAgent() }
+        precondition(!FileManager.default.fileExists(atPath: status.path))
+        jobs = ["agent": running, "helper": failed]
+        try "123\nConnecting\n".write(to: status, atomically: true, encoding: .utf8)
+        rejects("keyboard helper (launchd exit 78)") { _ = try control.status() }
+        precondition(actions.isEmpty)
+        // An agent that doesn't drain must not be allowed to reconnect
+        // while the helper registration is being replaced.
+        rejects("still stopping") { _ = try control.repair() }
+        precondition(actions == ["agent unregister"])
+        // Let the timed-out agent finally disappear. Its registration stays gone.
+        pending = nil
+        jobs["agent"] = nil
+        precondition(states["agent"] == "unregistered")
+        rejects("keyboard helper") { _ = try control.status() }
+        control.pause = {
+            if let kind = pending { jobs[kind] = nil; pending = nil }
+        }
+        let result = try control.repair()
+        precondition(result == "Listening\n")
+        let restored = try control.status()
+        precondition(restored.hasPrefix("Listening\n"))
+        precondition(actions == ["agent unregister", "helper unregister", "helper register", "agent register"])
+        let saved = try Settings.read(config)
+        precondition(saved == settings)
+        actions.removeAll()
+        _ = try control.repair()
+        precondition(actions.isEmpty)
+        jobs["helper"] = failed
+        approve = false
+        rejects("Login Items") { _ = try control.repair() }
+        precondition(actions.last == "helper register" && states["agent"] == "unregistered")
+        actions.removeAll()
+        rejects("approval") { _ = try control.repair() }
+        states["helper"] = "enabled"
+        jobs["helper"] = idle
+        rejects("unregistered") { _ = try control.repair() }
+        jobs["helper"] = failed
+        states["agent"] = "approval"
+        rejects("approval") { _ = try control.repair() }
+        precondition(actions.isEmpty)
+    }
+
     static func testRefresh(_ folder: URL, _ source: Layout) throws {
         let receipt = try Receipt.forBundle(source)
         var states = ["helper": "enabled", "agent": "enabled"]
         var changes = [String]()
+        var lingering = false
         var control = Management(folder: folder, home: folder.path, pause: {})
         control.command = Command { args in
-            if args[1] == "print" { return (113, "") }
+            if args[1] == "print" {
+                if lingering && args[2].hasSuffix(Layout.helper) { return (0, "\tjob state = spawn failed") }
+                return (113, "")
+            }
             let kind = args[2], action = args[3]
             if action != "status" {
                 changes.append(kind + " " + action)
@@ -337,6 +447,10 @@ enum ManagementTests {
         precondition(changes.isEmpty)
         states["helper"] = "unregistered"
         try expect("install")
+        lingering = true
+        rejects("still stopping") { try expect("ready", setup: true) }
+        precondition(changes.isEmpty)
+        lingering = false
         try expect("ready", setup: true)
         precondition(changes == ["helper register"])
     }

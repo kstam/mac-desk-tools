@@ -3,12 +3,12 @@ import Foundation
 // Service registration stays in the installing user’s session. Only macOS
 // Installer manages the protected application and records.
 extension Management {
-    func waitForRemoval() throws {
+    func waitForRemoval(agentOnly: Bool = false) throws {
         // A disappeared PID alone says nothing about the background item.
         // Require both ServiceManagement and launchd to finish the transition.
         for _ in 0..<40 {
-            if try !loaded(agentJob) && !loaded(helperJob) {
-                let states = try ["helper", "agent"].map { try service($0, "status") }
+            if try command.job(agentJob) == nil && (agentOnly || command.job(helperJob) == nil) {
+                let states = try (agentOnly ? ["agent"] : ["agent", "helper"]).map { try service($0, "status") }
                 if states.allSatisfy({ $0 == "unregistered" || $0 == "missing" }) { return }
                 if states.contains("approval") {
                     throw Failure("Allow ChordRunner in Login Items & Extensions before continuing.")
@@ -17,6 +17,26 @@ extension Management {
             pause()
         }
         throw Failure("Previous jobs are still stopping. Reopen ChordRunner in Applications to continue.")
+    }
+
+    // The keep-alive agent connects to the helper on demand. Do not let a
+    // reconnect race the removal or replacement of its Mach service.
+    private func stopServices() throws {
+        _ = try service("agent", "unregister")
+        try waitForRemoval(agentOnly: true)
+        _ = try service("helper", "unregister")
+        try waitForRemoval()
+    }
+
+    func repair() throws -> String {
+        // Recheck the live failure. A stale error in a window must never
+        // tear down a working listener or re-enable a disabled service.
+        guard try listenerJobs().failure != nil else { return try status() }
+        _ = try Settings.read(folder.appendingPathComponent("config.json"))
+        try stopServices()
+        try clearStatus()
+        try registerHelper(nextAction: "Save")
+        return try startAgent()
     }
 
     private var activation: URL { folder.appendingPathComponent("activated") }
@@ -42,7 +62,10 @@ extension Management {
         let update = !refreshed && (helper == "enabled" || agent == "enabled")
         guard allowSetup else { return update ? "update" : "install" }
         if update {
-            for kind in ["agent", "helper"] { _ = try service(kind, "unregister") }
+            try stopServices()
+        } else if helper != "enabled" && agent != "enabled" {
+            // A reinstall can report both services unregistered before
+            // launchd has released the previous jobs with these labels.
             try waitForRemoval()
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
@@ -53,8 +76,7 @@ extension Management {
     }
 
     func uninstall(forInstaller: Bool = false) throws -> String {
-        for kind in ["agent", "helper"] { _ = try service(kind, "unregister") }
-        try waitForRemoval()
+        try stopServices()
         try clearStatus()
         if unlink(activation.path) != 0 && errno != ENOENT { throw Failure("Cannot clear setup status.") }
         let (code, _) = try command.run(["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])

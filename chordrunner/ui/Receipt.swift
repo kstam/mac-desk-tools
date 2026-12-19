@@ -51,9 +51,15 @@ struct Receipt: Equatable {
     }
 
     func checkUpgrade(from old: Receipt) throws {
-        guard signer == old.signer else { throw Failure("The ChordRunner signing identity changed. Setup stopped.") }
+        guard build >= old.build else { throw Failure("This package is older than the installed app.") }
+        if signer != old.signer {
+            let steps = old.build < 15
+                ? "Locate the original removal package first and follow the legacy removal instructions in README.md."
+                : "Choose ChordRunner → Uninstall ChordRunner… in the installed app before reinstalling."
+            throw Failure("The ChordRunner signing identity changed. Rebuild with the original identity or migrate once. " + steps + " Removal keeps the shortcut and script.")
+        }
         guard self == old || build > old.build else {
-            throw Failure("This build is older or has different contents under the same version. Use a newer signed build.")
+            throw Failure("This build has different contents under the same version. Increase the build number.")
         }
     }
 }

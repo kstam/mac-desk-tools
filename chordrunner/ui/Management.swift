@@ -23,69 +23,101 @@ struct Management {
         guard state == "enabled" else { throw Failure("ChordRunner \(kind) is \(state).") }
     }
 
-    func loaded(_ job: String, requirePID: Bool = false) throws -> Bool {
-        guard let text = try command.job(job) else { return false }
-        return !requirePID || text.split(separator: "\n").contains {
-            $0.hasPrefix("\tpid = ") && (Int32($0.dropFirst(7)) ?? 0) > 0
-        }
+    func jobs() throws -> ListenerJobs {
+        try ListenerJobs(agent: command.job(agentJob), helper: command.job(helperJob))
+    }
+
+    func checkJobs() throws -> ListenerJobs {
+        let snapshot = try jobs()
+        if let failure = snapshot.failure { throw Failure(failure) }
+        return snapshot
     }
 
     func clearStatus() throws {
         if unlink(statusFile.path) != 0 && errno != ENOENT { throw Failure("Cannot clear listener status.") }
     }
 
+    // Repair may have already unregistered the agent when its exit timed out.
+    // Keep the helper failure visible through that transition. Pending approval
+    // always wins, and an absent agent alone is never a reason to repair.
+    func listenerJobs() throws -> ListenerJobs {
+        let helper = try service("helper", "status")
+        guard helper == "enabled" else { throw Failure("Stopped. ChordRunner helper: \(helper)") }
+        let agent = try service("agent", "status")
+        if agent == "enabled" { return try jobs() }
+        if agent == "unregistered" {
+            let snapshot = try jobs()
+            if snapshot.helperFailed { return snapshot }
+        }
+        throw Failure("Stopped. ChordRunner agent: \(agent)")
+    }
+
     func status() throws -> String {
-        for kind in ["helper", "agent"] {
-            let state = try service(kind, "status")
-            guard state == "enabled" else { throw Failure("Stopped. ChordRunner \(kind): \(state)") }
+        let snapshot = try listenerJobs()
+        if let failure = snapshot.failure { throw Failure(failure) }
+        guard let report = ListenerReport(statusFile) else { throw Failure("Stopped") }
+        // A device error may be the agent's last report before it exits.
+        if KeyboardStatus.isFailure(report.text), snapshot.agentPID == nil || snapshot.agentPID == report.pid {
+            throw Failure(report.text)
         }
-        guard let text = try? String(contentsOf: statusFile, encoding: .utf8) else { throw Failure("Stopped") }
-        if KeyboardStatus.isFailure(text) { throw Failure(text) }
-        guard try loaded(agentJob, requirePID: true), try loaded(helperJob, requirePID: true) else {
-            throw Failure("Stopped")
-        }
-        guard text.hasPrefix("Listening") else { throw Failure(text) }
-        return text + (try String(contentsOf: folder.appendingPathComponent("config.json"), encoding: .utf8))
+        guard snapshot.running, snapshot.agentPID == report.pid else { throw Failure("Stopped") }
+        guard report.text.hasPrefix("Listening") else { throw Failure(report.text) }
+        return report.text + (try String(contentsOf: folder.appendingPathComponent("config.json"), encoding: .utf8))
     }
 
     func startAgent(register: Bool = true) throws -> String {
+        // Invalidate the last test even if launchd rejects this attempt.
         try clearStatus()
-        let restart = try loaded(agentJob)
+        let previous = try checkJobs()
         if register { try enable("agent") }
-        if restart { try command("/bin/launchctl", "kickstart", "-k", agentJob) }
+        if previous.agentLoaded { try command("/bin/launchctl", "kickstart", "-k", agentJob) }
         var last = ""
-        for _ in 0..<60 {
+        for attempt in 1...60 {
             pause()
-            last = (try? String(contentsOf: statusFile, encoding: .utf8)) ?? ""
+            let report = ListenerReport(statusFile)
+            // Poll launchd once per second while waiting for the XPC reply.
+            let connecting = report == nil || report?.text == "Connecting\n"
+            if connecting && !attempt.isMultiple(of: 4) { continue }
+            let snapshot = try checkJobs()
+            // The outgoing agent can still write after clearStatus().
+            guard let report, report.pid != previous.agentPID,
+                  snapshot.agentPID == nil || report.pid == snapshot.agentPID else { continue }
+            last = report.text
             if KeyboardStatus.isFailure(last) { throw Failure(last) }
-            if last.hasPrefix("Listening"), try loaded(agentJob, requirePID: true),
-               try loaded(helperJob, requirePID: true) { return last }
+            if snapshot.running && last.hasPrefix("Listening") { return last }
         }
         if last.hasPrefix("Listening") { throw Failure("Listener exited during configuration.") }
+        if last.trimmingCharacters(in: .whitespacesAndNewlines) == "Connecting" {
+            throw Failure("The login agent timed out waiting for the keyboard helper. Check Login Items & Extensions.")
+        }
         throw Failure(last.isEmpty ? "Agent did not report ready." : last)
     }
 
-    func finishSetup(resume: Bool) throws {
+    func registerHelper(nextAction: String) throws {
         // After a package update, a service may still be settling even after
         // unregister completed. Never repeat a pending or approved request.
         var state = try service("helper", "register")
         if state == "settling" {
             for _ in 0..<4 { pause() }
             state = try service("helper", "status")
-            if state == "unregistered", try !loaded(helperJob) {
+            if state == "unregistered", try command.job(helperJob) == nil {
                 state = try service("helper", "register")
             }
         }
         guard state == "enabled" else {
             if state == "approval" {
-                throw Failure("Allow ChordRunner in System Settings → General → Login Items & Extensions. Then click Continue.")
+                throw Failure("Allow ChordRunner in System Settings → General → Login Items & Extensions. Then click \(nextAction).")
             }
             throw Failure("Keyboard helper registration did not complete (\(state)). Check Login Items & Extensions.")
         }
+    }
+
+    func finishSetup(resume: Bool) throws {
+        try registerHelper(nextAction: "Continue")
         // Uninstall keeps the user's settings. Only resume a previously
         // enabled agent on upgrade. A fresh install requires an explicit Save.
         if resume, FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.json").path),
-           try !loaded(agentJob) { _ = try startAgent() }
+           try command.job(agentJob) == nil { _ = try startAgent() }
     }
 
     func inputAccess(request: Bool) throws -> String {
@@ -113,8 +145,8 @@ struct Management {
         // Only retry an already configured, enabled listener. Never rewrite a
         // draft, register a disabled agent or run the selected script here.
         guard try service("helper", "status") == "enabled", try service("agent", "status") == "enabled",
-              let last = try? String(contentsOf: statusFile, encoding: .utf8),
-              last.hasPrefix(KeyboardStatus.denied) else { return try status() }
+              let report = ListenerReport(statusFile), report.text.hasPrefix(KeyboardStatus.denied),
+              try checkJobs().agentPID == report.pid else { return try status() }
         _ = try Settings.read(folder.appendingPathComponent("config.json"))
         return try startAgent(register: false)
     }
@@ -127,7 +159,7 @@ struct Management {
 
     func handle(_ args: [String]) throws -> String {
         guard uid >= 501, geteuid() == uid else { throw Failure("Run as your normal login user.") }
-        if args == ["--help"] { return "chordrunner status | configure SHORTCUT SCRIPT | uninstall" }
+        if args == ["--help"] { return "chordrunner status | configure SHORTCUT SCRIPT | repair | uninstall" }
         let source = Layout(root: Bundle.main.bundleURL.path)
         if args == ["verify"] {
             try source.verify(command)
@@ -139,6 +171,7 @@ struct Management {
         }
         let receipt = try installed.verifyApproved(command, owner: uid)
         if args == ["status"] { return try status() }
+        if args == ["repair"] { return try repair() }
         if args == ["check-input"] || args == ["request-input"] {
             return try inputAccess(request: args == ["request-input"])
         }
@@ -155,6 +188,6 @@ struct Management {
             }
             return try configure(args[1], args[2])
         }
-        throw Failure("Expected status, configure SHORTCUT SCRIPT, or uninstall.")
+        throw Failure("Expected status, configure SHORTCUT SCRIPT, repair, or uninstall.")
     }
 }

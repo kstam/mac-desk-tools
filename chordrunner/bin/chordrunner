@@ -38,14 +38,21 @@ def main():
         sys.exit("Run as your normal login user.")
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="action", required=True)
-    for action in ("check", "install", "update", "status", "uninstall"):
+    for action in ("check", "install", "update", "status", "repair", "uninstall"):
         sub.add_parser(action)
+    signing = sub.add_parser("setup-signing", help="Select or create a Keychain identity for local test builds")
+    signing.add_argument("fingerprint", nargs="?", help="Use this existing code signing certificate")
     config = sub.add_parser("configure")
     config.add_argument("shortcut")
     config.add_argument("script")
     args = cli.parse_args()
     if args.action == "check":
         check()
+        return
+    if args.action == "setup-signing":
+        selected = [] if args.fingerprint is None else [args.fingerprint]
+        os.execv("/usr/bin/python3", ["/usr/bin/python3", "-IB", str(ROOT / "local_signing.py"),
+                                      "setup", *selected])
         return
     control = INSTALLED
     if args.action in ("install", "update"):

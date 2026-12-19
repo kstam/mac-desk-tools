@@ -1,4 +1,5 @@
 """Build and verify macOS Installer payloads. Development checks use a temporary directory."""
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -40,6 +41,18 @@ def verify_signers():
     return team
 
 
+def preflight_script():
+    # Installer JS can read property lists but not the plain-text protected
+    # receipt. Compare the nested signing requirements as an early warning.
+    contents = APP / "Contents"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    files = plistlib.loads((contents / "_CodeSignature/CodeResources").read_bytes())["files2"]
+    requirements = {name: files[name]["requirement"]
+                    for name in ("Helpers/ChordRunnerAgent", "Helpers/ChordRunnerHelper.app")}
+    candidate = dict(build=int(info["CFBundleVersion"]), requirements=requirements)
+    return "var candidate = " + json.dumps(candidate) + ";\n" + (RESOURCES / "preflight.js").read_text()
+
+
 def wrap_install_package(component, pkg, signing):
     # A component's preinstall stderr only reaches the Installer log. Use a
     # distribution check so the GUI can explain incomplete copies up front.
@@ -52,7 +65,7 @@ def wrap_install_package(component, pkg, signing):
     ET.SubElement(root, "title").text = "ChordRunner"
     ET.SubElement(root, "domains", enable_anywhere="false", enable_currentUserHome="false",
                   enable_localSystem="true")
-    ET.SubElement(root, "script").text = (RESOURCES / "preflight.js").read_text()
+    ET.SubElement(root, "script").text = preflight_script()
     ET.SubElement(root, "installation-check", script="checkChordRunner()")
     document.write(distribution, encoding="utf-8", xml_declaration=True)
     args = ["/usr/bin/productbuild", "--distribution", distribution, "--package-path", component.parent]
@@ -70,7 +83,7 @@ def verify_package(pkg, destination, scripts, identifier, version, team):
     if pkg.name == INSTALL:
         distribution = ET.parse(destination / "Distribution")
         require(distribution.find("installation-check").get("script") == "checkChordRunner()"
-                and distribution.findtext("script").strip() == (RESOURCES / "preflight.js").read_text().strip(),
+                and distribution.findtext("script").strip() == preflight_script().strip(),
                 "Missing installation recovery check.")
         destination = destination / "ChordRunner.pkg"
         require((destination / "Scripts" / REMOVE).read_bytes() == (pkg.parent / REMOVE).read_bytes(),
@@ -100,7 +113,7 @@ def verify_package(pkg, destination, scripts, identifier, version, team):
         require(not payload.exists(), "Removal package must not contain an app.")
 
 
-def build_packages(destination, signing=None):
+def build_packages(destination, signing=None, local=False):
     team = verify_signers() if signing else None
     with (APP / "Contents/Info.plist").open("rb") as file:
         version = plistlib.load(file)["CFBundleVersion"]
@@ -137,6 +150,15 @@ def build_packages(destination, signing=None):
             if name == INSTALL:
                 wrap_install_package(component, pkg, signing)
             verify_package(pkg, temp / (suffix + "-expanded"), scripts, identifier, version, team)
+        if local:
+            # Check the exact receipt on the build Mac without opening Installer.
+            # A mismatch still leaves a verified package pair for migration.
+            policy = temp / "install-expanded" / "ChordRunner.pkg" / "Scripts" / POLICY.name
+            result = subprocess.run([policy, "preflight"], capture_output=True, text=True)
+            if result.returncode:
+                print("Local installation check stopped. " + result.stderr.strip(), file=sys.stderr)
+            elif result.stdout:
+                print(result.stdout.strip())
     print("Verified ChordRunner installer and removal packages")
 
 
@@ -144,7 +166,7 @@ def main():
     if sys.argv[1:] in (["--check"], ["--check", "--local-test"]):
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
             checked = Path(tmp)
-            build_packages(checked)
+            build_packages(checked, local=sys.argv[-1] == "--local-test")
             if sys.argv[-1] == "--local-test":
                 # Keep the verified pair together. Never overwrite an earlier
                 # build's matching removal package or the signed release files.

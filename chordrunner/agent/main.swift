@@ -3,7 +3,7 @@ import Foundation
 guard getuid() != 0, geteuid() != 0 else { exit(1) }
 
 func report(_ text: String) {
-    try? Data((text + "\n").utf8).write(to: Settings.folder.appendingPathComponent("status"), options: .atomic)
+    try? Data("\(getpid())\n\(text)\n".utf8).write(to: Settings.folder.appendingPathComponent("status"), options: .atomic)
 }
 
 let args = Array(CommandLine.arguments.dropFirst())

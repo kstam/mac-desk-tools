@@ -6,6 +6,16 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --local-test ]; }; then
     echo 'Usage: ./build.sh [--local-test]' >&2
     exit 1
 fi
+identity=${CHORDRUNNER_SIGN_IDENTITY:-}
+if [ "${1:-}" = --local-test ]; then
+    if [ -z "$identity" ]; then
+        identity=$(/usr/bin/python3 -IB local_signing.py resolve)
+    fi
+    if [ "$identity" = "-" ]; then
+        echo 'Ad hoc signing can prevent updates. For a stable local identity run ./bin/chordrunner setup-signing once.' >&2
+    fi
+fi
+identity=${identity:--}
 out=build
 target="$(uname -m)-apple-macosx14.0"
 app="$out/ChordRunner.app"
@@ -32,7 +42,7 @@ xcrun swiftc -target "$target" -warnings-as-errors Owner.swift ui/Receipt.swift 
 "$out/installer-check-tests"
 xcrun swiftc -target "$target" -warnings-as-errors ui/Control.swift tests/ControlTests.swift -o "$out/control-tests"
 "$out/control-tests"
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/Control.swift ui/Editor.swift ui/Recorder.swift tests/SetupTests.swift -o "$out/setup-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/Control.swift ui/ListenerJobs.swift ui/Editor.swift ui/Recorder.swift tests/SetupTests.swift -o "$out/setup-tests"
 "$out/setup-tests"
 
 xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift KeyboardStatus.swift Link.swift Settings.swift RecordingLock.swift agent/*.swift -o "$agent"
@@ -46,7 +56,6 @@ install -m 644 "$app/Contents/Resources/ChordRunner.icns" "$helper/Contents/Reso
 install -m 755 ui/chordrunner "$app/Contents/Resources/chordrunner"
 install -m 644 ui/Info.plist "$app/Contents/Info.plist"
 install -m 644 daemon/Info.plist "$helper/Contents/Info.plist"
-identity=${CHORDRUNNER_SIGN_IDENTITY:--}
 xcrun swiftc -target "$target" -warnings-as-errors -O Command.swift Shortcut.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift installer/*.swift -o "$out/InstallerPolicy"
 codesign --force --options runtime --identifier local.chordrunner.installer-policy --sign "$identity" "$out/InstallerPolicy"
 codesign --force --options runtime --sign "$identity" "$helper"
@@ -56,6 +65,6 @@ for item in "$out/InstallerPolicy" "$helper" "$agent" "$app"; do
     codesign --verify --strict "$item"
 done
 /usr/bin/python3 -IB tests/verify_build.py
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift ui/Installer.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift ui/Installer.swift ui/ListenerJobs.swift ui/Management.swift tests/ManagementTests.swift -o "$out/management-tests"
 "$out/management-tests" "$app"
 /usr/bin/python3 -IB installer/packages.py --check "$@"

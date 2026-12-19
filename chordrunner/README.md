@@ -10,7 +10,7 @@ Use macOS 14 or later. The 1.5 package workflow needs an administrator to approv
 
 These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
-1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.2-15-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.5.3-16-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
 2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
 3. Open **ChordRunner** from **Applications**. On first use click **Continue**, then follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
 4. Eject the image. The app keeps its matching uninstaller on this Mac. You can also keep the DMG as a backup.
@@ -38,11 +38,18 @@ To install from source on a signing Mac, set [both signing identities](#create-a
 
 Use this only on a Mac where local development, unsigned test packages, the privileged helper and Input Monitoring are explicitly permitted. On a managed Mac, confirm approval with IT first. If a previous attempt triggered a security alert or left a partial installation, stop and have IT review it before proceeding.
 
-From the ChordRunner directory, run `./build.sh --local-test`. This runs the same tests and keeps the verified **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It does not open Installer or change any services. Keep the pair on the build Mac. These packages are unsigned and must never be distributed.
+For repeatable local updates, run these commands from the ChordRunner directory. No Apple Account is needed.
 
-The app defaults to ad hoc signing. This requires no Apple Account and can produce a different signing identity on rebuild. A Mac may reject the helper even if Installer succeeds. For an approved test, double-click **Install ChordRunner.pkg** yourself in Finder and follow the [setup steps](#from-a-disk-image) from step 3. If an agent builds the packages, ask it to stop after the build and give you the package folder. Stop on any policy warning, blocked operation or signing mismatch.
+```sh
+./bin/chordrunner setup-signing   # once per signing Mac and login
+./build.sh --local-test           # for each build
+```
 
-Before updating an ad hoc installation, compare the second field (signing identity) of `./build/InstallerPolicy receipt build/ChordRunner.app` with the second field in `/private/var/db/local.chordrunner.receipt`. A different identity prevents an in-place update. Follow [Remove](#remove) for the installed version before reinstalling. If the receipt is missing, stop and review the installation.
+**Setup** reuses or creates a self-signed **ChordRunner Local Development** identity in your default Keychain. To select an existing approved code signing identity instead, run `./bin/chordrunner setup-signing FINGERPRINT` with its 40-character certificate fingerprint. Keychain may ask for permission to sign. Setup tests the identity against two different executables and saves only the fingerprint in `~/.config/chordrunner/signing-identity`. Keep the original Keychain identity. If it becomes unavailable, the local build stops. If policy blocks signing, stop and consult IT. Setup leaves certificate trust settings alone.
+
+**Build** runs the tests and keeps **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It leaves Installer and services alone. The identity signs the app and its executables. Both test packages remain unsigned and must stay on the build Mac. Double-click **Install ChordRunner.pkg** yourself in Finder and follow the [setup steps](#from-a-disk-image) from step 3.
+
+Skipping setup on an unconfigured Mac uses ad hoc signing. The signing identity can change on each rebuild, preventing in-place updates. An explicit `CHORDRUNNER_SIGN_IDENTITY` overrides the saved selection. These settings do not replace the Developer ID requirements for release packages.
 
 ### Permissions
 
@@ -51,6 +58,17 @@ Before updating an ad hoc installation, compare the second field (signing identi
 3. Return to ChordRunner. It checks the permission again and retries a previously denied listener. On first setup, record a shortcut and choose a script or [test it](#test-the-shortcut). The login agent starts when you save.
 
 If the setting is locked, or the keyboard still reports **0xe00002e2** after approval, contact your administrator. The error means the keyboard could not be opened with the current permissions. The app cannot determine which policy caused it. The settings window and script runner need no Input Monitoring grant.
+
+### If macOS cannot launch a service
+
+If ChordRunner shows **Launch failed**, note which service failed and the exit code. Choose **Repair Listener**, or run `./bin/chordrunner repair` from the ChordRunner directory. This uses your saved shortcut and script. It leaves unsaved edits and Input Monitoring permissions alone.
+
+Repair checks for a current launch failure, stops the login agent before the helper, waits for both jobs to disappear, then registers the helper before starting the agent.
+
+- If macOS asks for background approval, allow it in Login Items & Extensions, return to ChordRunner and click **Save**.
+- If the agent takes too long to stop, reopen ChordRunner and choose **Repair Listener** again once the agent has stopped.
+- If the saved script moved, choose its new location, click **Save**, then choose **Repair Listener** if the launch error remains.
+- If repair fails again, share the service name and launch error with your administrator.
 
 ## Test the shortcut
 
@@ -62,7 +80,7 @@ Alternatively, from the source directory, save a test binding with the CLI. This
 ./bin/chordrunner configure ctrl+opt+cmd+j /usr/bin/true
 ```
 
-Press **⌃⌥⌘J** once, then run `./bin/chordrunner status`. Look for **Last script exit 0**. To verify a locked press separately, repeat the configure command to clear the result. Lock with **⌃⌘Q**, press **⌃⌥⌘J**, wait five seconds, then unlock and check status. A listening state alone does not prove that the keyboard is attached or that the script has run.
+Press **⌃⌥⌘J** once, then run `./bin/chordrunner status`. Look for **Last script exit 0**. To verify a locked press separately, repeat the configure command to clear the result. Lock with **⌃⌘Q**, press **⌃⌥⌘J**, wait five seconds, then unlock and check status. After a launch failure, start a fresh test once the listener is working again. A listening state alone does not prove that the keyboard is attached or that the script has run.
 
 ## In Applications
 
@@ -84,11 +102,15 @@ Replace the example path with your own trusted executable. Both interfaces valid
 
 ## Updates
 
-Run **Install ChordRunner.pkg** from the new DMG and reopen the app. The installer checks the owner, signing requirements and build before replacement, then checks the delivered app against the packaged receipt. It rejects a different signer, a downgrade or changed executables with a reused build number. Setup refreshes registered services in the user's session and leaves Input Monitoring alone. After an interruption, review the settings and click **Save** if the listener is stopped.
+Quit ChordRunner, open the new **Install ChordRunner.pkg** and reopen the app after installation. For local updates, keep the same signing identity and increase `CFBundleVersion` in `ui/Info.plist` when changing the executables. You can reinstall an identical build.
+
+For local tests, the build checks the installed app against its owner and receipt. A successful build can still report an incompatible upgrade. Read the result before opening the package.
+
+Before administrator approval, Installer checks the build number and the signing requirements of the embedded helper and agent. It explains how to migrate if these requirements change. The privileged installer checks the complete receipt, including the main executable, and rejects changed executables with a reused build number. It verifies delivery before saving the new receipt. Setup refreshes registered services in the user's session and leaves Input Monitoring alone. After an interruption, review the settings and click **Save** if the listener is stopped.
 
 If Installer finds an app without an owner record or receipt, it shows the path before replacement. If this is your own abandoned copy with no registered services, quit it and move it aside in Finder before reopening the package. Leave settings, scripts and protected records in place. On managed Macs or if the records disagree, ask your administrator to review it first.
 
-**Moving from a development or ad hoc build** to Developer ID changes the signing identity. Plan a one-time removal of the old version using its matching instructions before installing the new package. Retain the script and settings and expect fresh permissions. If an old installation was interrupted or blocked by enterprise security, have your administrator review it first. Do not overwrite an unverified copy or remove its records by hand.
+**Changing signing identities**, including moving from ad hoc signing to a saved local identity or Developer ID, requires a one-time migration. First check whether you can rebuild with the original identity. If the change is intentional, close Installer, follow [Remove](#remove) for the installed version, then reopen the new install package. Removal preserves the shortcut and script. You may need to approve permissions again. If an old installation was interrupted or blocked by enterprise security, have your administrator review it first. Do not overwrite an unverified copy or remove its records by hand.
 
 The installer records the login ID in `/private/var/db/local.chordrunner.owner` and the approved build in `/private/var/db/local.chordrunner.receipt`. Only root can change these records. A temporary pending record binds the two installation stages to the same login and payload. The per-user activation marker only tracks service refreshes.
 
