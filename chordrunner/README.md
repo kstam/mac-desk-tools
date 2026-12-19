@@ -6,6 +6,15 @@ ChordRunner runs one executable when you press a shortcut on a supported USB Mag
 
 Use macOS 14 or later. The 1.5 package workflow needs an administrator to approve installation. On a managed Mac, check that your organization permits the software, privileged helper and Input Monitoring. If a security product blocks setup, stop and share its alert with your administrator.
 
+| Goal | Where to start |
+| --- | --- |
+| Install or update on this Mac from a checkout | [Local installer runbook](LOCAL_INSTALLER.md) · No Apple Account needed. Covers first setup and existing keys. |
+| Compile and run tests only | [From source](#from-source) · No signing setup or hardware needed. |
+| Install an existing signed release | [From a disk image](#from-a-disk-image) · Use the DMG and its checksum. |
+| Build packages for distribution | [Create a signed disk image](#create-a-signed-disk-image) · Requires Developer ID and notarization. |
+
+Run commands in this guide from `chordrunner/` unless a step specifies the repository root.
+
 ### From a disk image
 
 These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
@@ -23,33 +32,17 @@ The destination Mac needs no Xcode, Python, Apple Account or signing key. For co
 
 ### From source
 
-Install Xcode Command Line Tools (`xcode-select --install`). Run these commands from the **ChordRunner directory**. Connect the supported USB Magic Keyboard to this Mac before running the read-only hardware check.
+To **install from this checkout**, follow the [local installer runbook](LOCAL_INSTALLER.md). To **build and test only**, install Xcode Command Line Tools (`xcode-select --install`) and run this from the repository root.
 
 ```sh
-./bin/chordrunner check
-./build.sh
+./chordrunner/build.sh
 ```
 
-The build tests the app and temporary package contents without installing or requesting privileges. Bluetooth, built-in keyboards and other USB models will not trigger the shortcut. For other models use Apple Shortcuts while unlocked.
-
-To install from source on a signing Mac, set [both signing identities](#create-a-signed-disk-image), then run `./bin/chordrunner install` or `./bin/chordrunner update`. Both build signed packages and open macOS Installer. Complete the installer and open the app from Applications. A successful CLI exit means Installer opened. The installer saves a local copy of the matching removal package.
+The build tests the app and verifies temporary packages without installing anything. To check the keyboard separately, connect the USB Magic Keyboard and run `./chordrunner/bin/chordrunner check` from the repository root. Bluetooth, built-in keyboards and other USB models will not trigger the shortcut.
 
 ### Local installer test
 
-Use this only on a Mac where local development, unsigned test packages, the privileged helper and Input Monitoring are explicitly permitted. On a managed Mac, confirm approval with IT first. If a previous attempt triggered a security alert or left a partial installation, stop and have IT review it before proceeding.
-
-For repeatable local updates, run these commands from the ChordRunner directory. No Apple Account is needed.
-
-```sh
-./bin/chordrunner setup-signing   # once per signing Mac and login
-./build.sh --local-test           # for each build
-```
-
-**Setup** reuses or creates a self-signed **ChordRunner Local Development** identity in your default Keychain. To select an existing approved code signing identity instead, run `./bin/chordrunner setup-signing FINGERPRINT` with its 40-character certificate fingerprint. Keychain may ask for permission to sign. Setup tests the identity against two different executables and saves only the fingerprint in `~/.config/chordrunner/signing-identity`. Keep the original Keychain identity. If it becomes unavailable, the local build stops. If policy blocks signing, stop and consult IT. Setup leaves certificate trust settings alone.
-
-**Build** runs the tests and keeps **Install ChordRunner.pkg** and **Remove ChordRunner.pkg** together in a new `build/local-test-*` directory. It leaves Installer and services alone. The identity signs the app and its executables. Both test packages remain unsigned and must stay on the build Mac. Double-click **Install ChordRunner.pkg** yourself in Finder and follow the [setup steps](#from-a-disk-image) from step 3.
-
-Starting with 1.5.5, `--local-test` asks you to run signing setup if there’s no saved identity. It never creates a key during a build. An explicit `CHORDRUNNER_SIGN_IDENTITY` overrides the saved selection. Only use `-` for deliberate ad hoc tests. Ad hoc signing can leave macOS expecting a previous build’s code hash after removal. Plain `./build.sh` still works without signing setup. Release packages require Developer ID.
+Follow the [local installer runbook](LOCAL_INSTALLER.md) for first setup, repeat builds, preflight checks and recovery. The app and executables are signed locally. Both test packages remain unsigned and must stay on the build Mac.
 
 ### Permissions
 
@@ -166,7 +159,9 @@ export CHORDRUNNER_INSTALLER_IDENTITY="INSTALLER_CERTIFICATE_FINGERPRINT"
 ./package.sh
 ```
 
-The script builds for the current architecture. It verifies the signatures, package payload, installer hooks and removal package, then mounts the image read-only and compares both packages. Output goes to `build/`. Signing alone does not notarize software. Before distribution, follow [Apple’s notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and regenerate the checksum after stapling, since stapling changes the DMG.
+For signed packages only, run `./bin/chordrunner install` or `./bin/chordrunner update` from `chordrunner/` with both identities set. These commands open macOS Installer. Complete installation there and reopen the app from Applications.
+
+The disk image script builds for the current architecture. It verifies the signatures, package payload, installer hooks and removal package, then mounts the image read-only and compares both packages. Output goes to `build/`. Signing alone does not notarize software. Before distribution, follow [Apple’s notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and regenerate the checksum after stapling, since stapling changes the DMG.
 
 ## Hardware test
 

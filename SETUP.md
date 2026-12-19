@@ -49,7 +49,9 @@ Connect the USB Magic Keyboard to the Mac you’re setting up. Check that ChordR
 
 For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) and continue to step 4.
 
-ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates). Follow the [signed package instructions](chordrunner/README.md#from-a-disk-image) on each Mac. Open ChordRunner from Applications and click **Continue**.
+ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates).
+
+If building from this checkout, follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md) separately on each Mac. Keep each local package pair on the Mac that built it. If you already have a signed release DMG, follow the [disk image instructions](chordrunner/README.md#from-a-disk-image). Return to the repository root before continuing below.
 
 Follow the [permission prompts](chordrunner/README.md#permissions) for background activity and Input Monitoring. Record **⌃⌥⌘J** or another unused shortcut. Click **Use Test Script** and [test the shortcut](chordrunner/README.md#test-the-shortcut) both unlocked and locked before binding it to the monitor switch.
 

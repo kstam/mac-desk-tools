@@ -4,7 +4,7 @@ Control a Dell U4025QW through a Dell Pro Dock WD25 on Apple silicon, or switch 
 
 **[Set up two Macs with one monitor →](SETUP.md)**
 
-For ChordRunner alone, see the [macOS Installer guide](chordrunner/README.md#from-a-disk-image). Version 1.5 uses signed packages. The older 1.4 prerelease uses a different setup flow.
+**Installing ChordRunner from this checkout?** Follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md). It covers first setup and upgrades without an Apple Developer account. For tests only, a signed disk image or release packaging, [choose the matching workflow](chordrunner/README.md#install).
 
 ## Build from source
 
