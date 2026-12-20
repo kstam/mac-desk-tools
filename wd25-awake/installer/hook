@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+fail() { echo "WD25 Awake: $*" >&2; exit 1; }
+[ "${3:-}" = / ] || fail 'Install only on the startup volume.'
+[ "$(/usr/bin/id -u)" = 0 ] || fail 'Use macOS Installer.'
+cd "$(/usr/bin/dirname "$0")"
+label=local.wd25.awake
+helper=/Library/PrivilegedHelperTools/$label
+plist=/Library/LaunchDaemons/$label.plist
+
+loaded() {
+    if /bin/launchctl print "system/$label" >/dev/null 2>&1; then return 0; else result=$?; fi
+    [ "$result" = 113 ] || fail 'Cannot determine service status.'
+    return 1
+}
+
+for dir in /Library/PrivilegedHelperTools /Library/LaunchDaemons; do
+    [ ! -L "$dir" ] || fail "Unexpected link at $dir"
+done
+for path in "$helper" "$plist"; do
+    [ ! -L "$path" ] || fail "Unexpected link at $path"
+    if [ -e "$path" ]; then
+        [ -f "$path" ] && /usr/bin/cmp -s "$path" "./${path##*/}" ||
+            fail "Different build at $path. Use its matching removal package first."
+    fi
+done
+
+if [ -f ./remove ]; then
+    if loaded; then
+        [ -f "$plist" ] && [ -f "$helper" ] || fail 'Cannot identify the running installation.'
+        /bin/launchctl bootout "system/$label"
+        attempts=0
+        while loaded; do
+            [ "$attempts" -lt 15 ] || fail 'Service still loaded. Files preserved.'
+            /bin/sleep 1
+            attempts=$((attempts + 1))
+        done
+    fi
+    # Also handles a prior crash or an interrupted removal.
+    "./$label" restore
+    /bin/rm -f "$plist" "$helper"
+elif [ "${0##*/}" = preinstall ]; then
+    if loaded; then fail 'Already installed. Use the matching removal package first.'; fi
+else
+    [ -f "$helper" ] && [ -f "$plist" ] || fail 'Incomplete installation.'
+    /bin/launchctl bootstrap system "$plist"
+fi

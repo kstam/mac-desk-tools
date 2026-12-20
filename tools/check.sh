@@ -13,6 +13,7 @@ fi
     cargo test --offline --locked --release
 )
 ./chordrunner/build.sh
+./wd25-awake/build.sh
 (
     cd setup
     /usr/bin/python3 -B -m unittest discover -s tests -v

@@ -34,6 +34,7 @@ Eject shared drives and keep the Dell joystick within reach. Verify a round trip
 | Symptom | What to check |
 |---|---|
 | The picture is black | Wake the selected Mac with its own keyboard or the shared keyboard once it moves. The script never switches back automatically. |
+| DisplayPort needs a wake key only with the lid closed | Check for `Clamshell Sleep` in `pmset -g log` on the docked Mac. See [WD25 Awake](../../wd25-awake/README.md) for optional sleep protection. |
 | The keyboard stayed behind | Check the Dell’s USB upstream assignment for DisplayPort and the USB cable between the WD25 and Dell. |
 | You can switch away but can’t return | Unlock the receiving Mac and check its local script and active shortcut. If needed, select **Thunderbolt** or **DisplayPort** with the Dell joystick. |
 | The docked Mac can’t switch | Run `"$HOME/.local/bin/wd25-ddc" status` on that Mac. On direct Thunderbolt, check BetterDisplay’s native DDC setting instead. |

@@ -13,6 +13,8 @@ Run the commands below **from the repository root**, the directory containing th
 
 Enable **Others → DDC/CI** in the Dell’s joystick menu. For USB switching, connect a USB upstream cable from the Dell to the WD25 as well as the DisplayPort cable. Assign that upstream port to **DisplayPort** in the Dell’s KVM settings. Plug the shared keyboard and other peripherals into the Dell.
 
+If a Mac with its lid closed needs a keypress to restore video on DisplayPort, consider [WD25 Awake](wd25-awake/README.md) on the docked Mac. It disables system sleep while the dock and AC power are present. The input shortcut works independently.
+
 ## 2. Set up each connection
 
 **WD25 Mac** — Install [stable Rust](https://rustup.rs/) with Cargo, then build and check the version. You can do this before docking.
@@ -35,7 +37,7 @@ With the dock connected and DisplayPort selected, check the detected hardware an
 
 ## 3. Install a shortcut on both Macs
 
-On **each Mac**, install the [shared switching script](setup/README.md#install-the-shared-script). The installer leaves customized copies alone and never switches the monitor.
+On **each Mac**, install the [shared switching script](setup/README.md#install-the-shared-script). The installer leaves customized copies alone and never switches the monitor. Use one shortcut handler per Mac. If moving from Apple Shortcuts to ChordRunner, remove the old key binding so a single press cannot launch both.
 
 ```sh
 ./setup/install-switch.sh --apply

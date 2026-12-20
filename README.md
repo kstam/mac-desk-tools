@@ -22,6 +22,7 @@ For the two-Mac setup, [follow the setup guide](SETUP.md) from this directory. F
 | Component | What it does | When you need it |
 |---|---|---|
 | [wd25-ddc](wd25-ddc/README.md) | Sends DDC/CI commands through the dock over DisplayPort sideband | Control the monitor from the docked Mac |
+| [WD25 Awake](wd25-awake/README.md) | Prevents system sleep while the WD25 and AC power are connected | A closed Mac needs a keypress to get video back after a switch |
 | [ChordRunner](chordrunner/README.md) | Runs a trusted executable on a configurable USB Magic Keyboard shortcut, including during a locked login session | Trigger any script on a compatible Mac, with or without a Dell |
 | [Setup scripts](setup/README.md) | Install the input switcher and optionally configure BetterDisplay sliders | Switch inputs from either Mac or add controls on the docked Mac |
 
@@ -36,4 +37,4 @@ cargo fetch --locked --manifest-path wd25-ddc/Cargo.toml
 ./tools/check.sh
 ```
 
-The checks exercise the sideband protocol with a simulated dock, build and verify ChordRunner, and test the setup scripts with disposable preferences and executables. They leave live services and display settings alone.
+The checks exercise the sideband protocol with a simulated dock, build and verify ChordRunner and WD25 Awake, and test the setup scripts with disposable preferences and executables. They leave live services and display settings alone.
