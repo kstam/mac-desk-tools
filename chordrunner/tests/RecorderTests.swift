@@ -21,17 +21,62 @@ enum RecorderTests {
         precondition(Recorder.chord(kVK_Escape, flags) == nil)
         precondition(Recorder.chord(kVK_F1, flags) == nil)
         precondition(Recorder.display("CMD+SHIFT+CTRL+K") == "⌃⇧⌘K")
-        func recorded(_ source: HyperKey, _ sides: Int32) -> String? {
-            let input = CGEventFlags(rawValue: UInt64(sides) | source.side)
-            let mapped = source.apply(to: input, capsHeld: source == .caps, capsLocked: false)
-            return Recorder.chord(kVK_ANSI_J, NSEvent.ModifierFlags(rawValue: UInt(mapped.rawValue)))
+        func recorded(_ source: HyperKey, _ extra: CGEventFlags = []) -> String? {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_K), keyDown: true)!
+            let flags: [CGEventFlags] = [.maskControl, .maskShift, .maskAlternate, .maskCommand]
+            let physical = source == .caps ? .maskAlphaShift : flags[Int(source.usage - 0xe0) % 4]
+            event.flags = CGEventFlags(rawValue: source.side).union(physical).union(extra)
+            var keys = [NSEvent]()
+            func receive(_ output: CGEvent) {
+                if output.type == .keyDown { keys.append(NSEvent(cgEvent: output)!) }
+            }
+            let posted = source.forwardChord(event, capsHeld: source == .caps, capsLocked: false, post: receive)
+            if !posted { receive(event) }
+            precondition(keys.count == 1 && !keys[0].modifierFlags.contains(.capsLock))
+            return Recorder.chord(Int(keys[0].keyCode), keys[0].modifierFlags)
         }
-        for source in HyperKey.choices { precondition(recorded(source, 0) == nil) }
-        precondition(recorded(.caps, NX_DEVICELCTLKEYMASK | NX_DEVICERCMDKEYMASK) == "ctrl+cmd+j")
-        let left = NX_DEVICELCTLKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICELCMDKEYMASK
-        let right = NX_DEVICERCTLKEYMASK | NX_DEVICERALTKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICERCMDKEYMASK
-        for sides in [left, right] { precondition(recorded(.caps, sides) == "ctrl+opt+shift+cmd+j") }
-        print("Script recorder ignores synthesized Hyper Key modifiers")
+        let binding = "ctrl+opt+shift+cmd+k"
+        for source in HyperKey.choices {
+            let recordedChord = recorded(source)
+            precondition(recordedChord == binding)
+            var shortcut = Shortcut(recordedChord!)!
+            precondition(shortcut.key == 14 && !shortcut.usages.contains(0x39))
+            shortcut.selectHyper(source.usage)
+            precondition(shortcut.usages.contains(source.usage))
+            precondition(shortcut.usages.contains(0x39) == (source == .caps))
+            var keyboard = Shortcut.State(), other = Shortcut.State()
+            precondition(keyboard.update(shortcut, source.usage, down: true) == nil)
+            precondition(other.update(shortcut, 14, down: true) == nil)
+            precondition(keyboard.update(shortcut, 13, down: true) == nil)
+            precondition(keyboard.update(shortcut, 14, down: true) == .hyper)
+            precondition(keyboard.update(shortcut, 14, down: true) == nil)
+            precondition(keyboard.update(shortcut, 14, down: false) == nil)
+            precondition(keyboard.update(shortcut, source.usage, down: false) == nil)
+            precondition(keyboard.update(shortcut, 14, down: true) == nil)
+
+            // A partial modifier combination cannot become a lock-screen trigger.
+            var extra = Shortcut.State()
+            let additional: UInt32 = source.usage == 0xe0 ? 0xe1 : 0xe0
+            precondition(extra.update(shortcut, source.usage, down: true) == nil)
+            precondition(extra.update(shortcut, additional, down: true) == nil)
+            precondition(extra.update(shortcut, 14, down: true) == nil)
+
+            // Other source keys (including the opposite side) never substitute.
+            for wrong in HyperKey.choices where wrong != source {
+                var unrelated = Shortcut.State()
+                precondition(unrelated.update(shortcut, wrong.usage, down: true) == nil)
+                precondition(unrelated.update(shortcut, 14, down: true) == nil)
+            }
+            // A complete physical chord takes precedence even if Hyper is paused.
+            var physical = Shortcut.State()
+            for usage: UInt32 in 0xe0...0xe3 {
+                precondition(physical.update(shortcut, usage, down: true) == nil)
+            }
+            precondition(physical.update(shortcut, 14, down: true) == .physical)
+        }
+        let held = CGEventFlags(rawValue: UInt64(NX_DEVICELCTLKEYMASK | NX_DEVICERCMDKEYMASK))
+        precondition(recorded(.caps, held.union([.maskControl, .maskCommand])) == binding)
+        print("Hyper + K recorder and per-device USB matches passed for all nine sources")
         print("All 36 key positions, modifier checks and display checks passed")
     }
 }

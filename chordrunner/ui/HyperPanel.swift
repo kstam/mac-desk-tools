@@ -37,7 +37,7 @@ struct HyperPanel: View {
                     }.labelsHidden().frame(width: 194)
                 }
                 Divider()
-                Text("Hold \(draft.key.title) with another key to send ⌃⌥⌘⇧. A quick tap keeps its usual action.")
+                Text("Hold \(draft.key.title) with another key to send ⌃⌥⌘⇧. macOS handles solo taps.")
                     .fixedSize(horizontal: false, vertical: true)
                 if !draft.enabled {
                     Text(draft.key == .caps
@@ -59,7 +59,7 @@ struct HyperPanel: View {
                         .foregroundStyle(active ? Color.green : Color.secondary)
                 }
                 if active {
-                    Text("Works on built-in and external keyboards. Pauses when locked or during Secure Input. Your script shortcut stays separate.")
+                    Text("Remapping pauses when locked or during Secure Input. A saved four-modifier Script Shortcut still works with Hyper on a supported USB Magic Keyboard while locked.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

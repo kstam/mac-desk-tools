@@ -1,9 +1,111 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import IOKit.hidsystem
 
 @main
 enum HyperTests {
+    // Exercise the production tap transformation without installing a tap
+    // or posting anything to the user's session.
+    static func testRecorderEvents() {
+        let left = UInt64(NX_DEVICELCTLKEYMASK | NX_DEVICELALTKEYMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICELCMDKEYMASK)
+        let full = HyperKey.flags.union(CGEventFlags(rawValue: left))
+        let modifiers = [kVK_Control, kVK_Option, kVK_Shift, kVK_Command].map(CGKeyCode.init)
+        func stream(_ code: Int, flags: CGEventFlags, down: Bool = true, repeated: Bool = false,
+                    held: Bool = true, key: HyperKey = .caps) -> [NSEvent] {
+            let input = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down)!
+            input.flags = flags
+            input.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+            var events = [CGEvent]()
+            let forwarded = key.forwardChord(input, capsHeld: held, capsLocked: false) { events.append($0) }
+            if !forwarded { events.append(input) }
+            precondition(events.filter { $0 === input }.count == 1)
+            return events.map { NSEvent(cgEvent: $0)! }
+        }
+        for code in [kVK_ANSI_A, kVK_ANSI_1] {
+            let events = stream(code, flags: .maskAlphaShift)
+            precondition(events.map(\.keyCode) == modifiers + [CGKeyCode(code)] + modifiers.reversed())
+            var tracked = NSEvent.ModifierFlags()
+            for event in events {
+                if event.type == .flagsChanged {
+                    tracked = event.modifierFlags
+                } else {
+                    precondition(event.type == .keyDown && event.keyCode == code)
+                    precondition(event.modifierFlags == tracked && UInt64(tracked.rawValue) == full.rawValue)
+                }
+            }
+            precondition(tracked.isEmpty)
+            let release = stream(code, flags: [], down: false)
+            precondition(release.count == 1 && release[0].type == .keyUp)
+            precondition(UInt64(release[0].modifierFlags.rawValue) == full.rawValue)
+            let repeated = stream(code, flags: [], repeated: true)
+            precondition(repeated.count == 1 && repeated[0].isARepeat)
+            precondition(UInt64(repeated[0].modifierFlags.rawValue) == full.rawValue)
+        }
+        let right = CGEventFlags(rawValue: UInt64(NX_DEVICERCMDKEYMASK)).union(.maskCommand)
+        let mixed = stream(kVK_ANSI_A, flags: right, key: HyperKey.choices.last!)
+        precondition(mixed.count == 7 && mixed.allSatisfy { $0.keyCode != kVK_Command })
+        precondition(mixed.allSatisfy { UInt64($0.modifierFlags.rawValue) & right.rawValue == right.rawValue })
+        precondition(UInt64(mixed.last!.modifierFlags.rawValue) == right.rawValue)
+        let plain = stream(kVK_ANSI_A, flags: .maskAlphaShift, held: false)
+        precondition(plain.count == 1 && plain.first!.modifierFlags == .capsLock)
+        print("AppKit received balanced Hyper modifiers, one letter or digit, and intact physical modifiers")
+    }
+
+    static func testCapsRecovery() {
+        var osLock = true
+        var clears = 0
+        func clear() -> Bool { clears += 1; osLock = false; return true }
+        var state = CapsState(locked: true)
+        // A native off notification may precede HID or arrive without
+        // a matching edge. The old implementation immediately wrote ON.
+        osLock = false
+        state.flagsChanged(Int64(kVK_CapsLock))
+        state.flagsChanged(255)
+        precondition(state.release(1, now: 0, removed: false, read: { fatalError() }, clear: clear))
+        precondition(!osLock && clears == 0)
+
+        for native in [false, true, false] {
+            state.press.down(1, now: 0)
+            osLock = native
+            state.flagsChanged(Int64(kVK_CapsLock))
+            state.flagsChanged(255)
+            precondition(state.release(1, now: 100_000_000, removed: false, read: { osLock }, clear: clear))
+            state.flagsChanged(Int64(kVK_CapsLock))
+            precondition(state.locked == native && osLock == native && clears == 0)
+        }
+
+        // If macOS ignored a very short solo press, never synthesize ON.
+        state.press.down(1, now: 0)
+        precondition(state.release(1, now: 10_000_000, removed: false, read: { osLock }, clear: clear))
+        precondition(!state.locked && clears == 0)
+        for scenario in ["chord", "hold", "modifier", "removed"] {
+            state.press.down(1, now: 0)
+            osLock = true
+            if scenario == "chord" { state.press.chord() }
+            if scenario == "modifier" { state.flagsChanged(Int64(kVK_Shift)) }
+            let duration: UInt64 = scenario == "hold" ? 400_000_000 : 100_000_000
+            let previous = clears
+            precondition(state.release(1, now: duration, removed: scenario == "removed", read: { osLock }, clear: clear))
+            precondition(!state.locked && !osLock && clears == previous + 1)
+        }
+        // Neither a stale ON snapshot nor a chord can undo native OFF.
+        state = CapsState(locked: true)
+        state.press.down(1, now: 0)
+        state.press.chord()
+        precondition(state.release(1, now: 50, removed: false, read: { false }, clear: { fatalError() }))
+        precondition(!state.locked)
+
+        // A refused clear or an unconfirmed state must stop remapping.
+        state.press.down(1, now: 0)
+        precondition(!state.release(1, now: 0, removed: true, read: { true }, clear: { false }))
+        state.press.down(1, now: 0)
+        precondition(!state.release(1, now: 0, removed: true, read: { true }, clear: { true }))
+        state.press.down(1, now: 0)
+        precondition(!state.release(1, now: 0, removed: false, read: { nil }, clear: { fatalError() }))
+        print("Caps Lock native taps, unpaired flags, stale state, Hyper release and failed correction checks passed")
+    }
+
     static func testEventAccess() {
         var post = kIOHIDAccessTypeUnknown
         var input = kIOHIDAccessTypeDenied
@@ -87,7 +189,8 @@ enum HyperTests {
             precondition(!older.usesOverride && older.pane == title)
         }
         for status in ["Off", "Waiting for Hyper Key to start…", "Active: Caps Lock ⇪",
-                       "Paused during lock or Secure Input", "Stopped. Retry Hyper Key."] {
+                       HyperSession.locked.status(for: .caps), HyperSession.paused.status(for: .caps),
+                       "Stopped. Retry Hyper Key."] {
             precondition(HyperGuide(status: status) == nil)
         }
         print("Hyper Key setup steps, settings links and completion checks passed")
@@ -194,6 +297,8 @@ enum HyperTests {
             exit(SetupProbe.run(Array(CommandLine.arguments.dropFirst()), access: access))
         }
         testGuide()
+        testCapsRecovery()
+        testRecorderEvents()
         testEventAccess()
         testAccess()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -219,13 +324,21 @@ enum HyperTests {
             for source in all {
                 let input = CGEventFlags(rawValue: source.side).union(.maskNumericPad)
                 let output = key.apply(to: input, capsHeld: source == .caps, capsLocked: false)
-                precondition(output == (key == source ? input.union(required) : input))
+                if key == source {
+                    precondition(output.contains(required) && output.contains(input))
+                    for i in 1...4 {
+                        let pair = all[i].side | all[i + 4].side
+                        let expected = source.side == all[i + 4].side ? source.side : all[i].side
+                        precondition(output.rawValue & pair == expected)
+                    }
+                } else { precondition(output == input) }
             }
             precondition(key.apply(to: [], capsHeld: false, capsLocked: false).isEmpty)
         }
         let key = HyperKey.caps
-        precondition(key.apply(to: .maskAlphaShift, capsHeld: true, capsLocked: false) == required)
-        precondition(key.apply(to: [], capsHeld: true, capsLocked: true) == required.union(.maskAlphaShift))
+        let left = all[1...4].reduce(required) { $0.union(CGEventFlags(rawValue: $1.side)) }
+        precondition(key.apply(to: .maskAlphaShift, capsHeld: true, capsLocked: false) == left)
+        precondition(key.apply(to: [], capsHeld: true, capsLocked: true) == left.union(.maskAlphaShift))
         precondition(key.apply(to: .maskAlphaShift, capsHeld: false, capsLocked: false) == .maskAlphaShift)
         try Data(#"["on","f1"]"#.utf8).write(to: file)
         precondition((try? HyperSettings.read(file)) == nil)

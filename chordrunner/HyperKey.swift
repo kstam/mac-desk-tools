@@ -1,6 +1,36 @@
 import Foundation
+import Carbon.HIToolbox
 import CoreGraphics
 import IOKit.hidsystem
+
+// Only .active may modify events. At the lock screen the USB helper can
+// still recognize the saved physical script shortcut, even with secure input.
+enum HyperSession {
+    case active, locked, paused
+
+    init(onConsole: Bool, locked: Bool, secureInput: Bool) {
+        if !onConsole { self = .paused }
+        else if locked { self = .locked }
+        else { self = secureInput ? .paused : .active }
+    }
+
+    static func current(lockNotified: Bool = false) -> Self {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return Self(onConsole: session?[kCGSessionOnConsoleKey] as? Bool == true,
+                    locked: lockNotified || session?["CGSSessionScreenIsLocked"] as? Bool == true,
+                    secureInput: IsSecureEventInputEnabled())
+    }
+
+    var remaps: Bool { self == .active }
+
+    func status(for key: HyperKey) -> String {
+        switch self {
+        case .active: return "Active: \(key.title)"
+        case .locked: return "Paused while locked: \(key.title)"
+        case .paused: return "Paused during Secure Input or while this session is inactive"
+        }
+    }
+}
 
 enum HyperPermission: String, CaseIterable {
     case postEvent = "post-event"
@@ -53,36 +83,29 @@ struct HyperKey: Equatable, Hashable, Identifiable {
     let id: String
     let title: String
     let side: UInt64
+    let usage: UInt32
 
-    init(_ id: String, _ title: String, _ side: Int32 = 0) {
+    init(_ id: String, _ title: String, _ usage: UInt32, _ side: Int32 = 0) {
         self.id = id
         self.title = title
         self.side = UInt64(side)
+        self.usage = usage
     }
 
-    static let caps = HyperKey("caps-lock", "Caps Lock ⇪")
+    static let caps = HyperKey("caps-lock", "Caps Lock ⇪", Shortcut.capsLock)
     static let choices = [
         caps,
-        HyperKey("left-control", "Left Control ⌃", NX_DEVICELCTLKEYMASK),
-        HyperKey("left-shift", "Left Shift ⇧", NX_DEVICELSHIFTKEYMASK),
-        HyperKey("left-option", "Left Option ⌥", NX_DEVICELALTKEYMASK),
-        HyperKey("left-command", "Left Command ⌘", NX_DEVICELCMDKEYMASK),
-        HyperKey("right-control", "Right Control ⌃", NX_DEVICERCTLKEYMASK),
-        HyperKey("right-shift", "Right Shift ⇧", NX_DEVICERSHIFTKEYMASK),
-        HyperKey("right-option", "Right Option ⌥", NX_DEVICERALTKEYMASK),
-        HyperKey("right-command", "Right Command ⌘", NX_DEVICERCMDKEYMASK)
+        HyperKey("left-control", "Left Control ⌃", 0xe0, NX_DEVICELCTLKEYMASK),
+        HyperKey("left-shift", "Left Shift ⇧", 0xe1, NX_DEVICELSHIFTKEYMASK),
+        HyperKey("left-option", "Left Option ⌥", 0xe2, NX_DEVICELALTKEYMASK),
+        HyperKey("left-command", "Left Command ⌘", 0xe3, NX_DEVICELCMDKEYMASK),
+        HyperKey("right-control", "Right Control ⌃", 0xe4, NX_DEVICERCTLKEYMASK),
+        HyperKey("right-shift", "Right Shift ⇧", 0xe5, NX_DEVICERSHIFTKEYMASK),
+        HyperKey("right-option", "Right Option ⌥", 0xe6, NX_DEVICERALTKEYMASK),
+        HyperKey("right-command", "Right Command ⌘", 0xe7, NX_DEVICERCMDKEYMASK)
     ]
 
     static let flags: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand, .maskShift]
-
-    func apply(to flags: CGEventFlags, capsHeld: Bool, capsLocked: Bool) -> CGEventFlags {
-        if self != .caps { return flags.rawValue & side != 0 ? flags.union(Self.flags) : flags }
-        guard capsHeld else { return flags }
-        // Quartz can deliver the native latch before the HID correction.
-        // Preserve the lock state from before the press on the chord itself.
-        let original = capsLocked ? flags.union(.maskAlphaShift) : flags.subtracting(.maskAlphaShift)
-        return original.union(Self.flags)
-    }
 }
 
 // This file is independent of the script listener's config.json.
@@ -106,26 +129,5 @@ struct HyperSettings: Equatable {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
             withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try JSONEncoder().encode([enabled ? "on" : "off", key.id]).write(to: file, options: .atomic)
-    }
-}
-
-// Caps Lock reports a latched flag in Quartz. Use its physical HID edges for
-// hold and release, including taps shorter than the keyboard's lock delay.
-struct CapsPress {
-    private var devices = Set<UInt64>()
-    private var since: UInt64 = 0
-    private var used = false
-    var held: Bool { !devices.isEmpty }
-
-    mutating func down(_ device: UInt64, now: UInt64) {
-        if !held { since = now; used = false }
-        if devices.insert(device).inserted && devices.count > 1 { used = true }
-    }
-
-    mutating func chord() { if held { used = true } }
-
-    mutating func up(_ device: UInt64, now: UInt64) -> Bool {
-        guard devices.remove(device) != nil, !held else { return false }
-        return !used && now >= since && now - since <= 300_000_000
     }
 }

@@ -2,6 +2,12 @@ import Foundation
 
 // Each UI command expects a reply, including setup transitions and saves.
 enum Control {
+    // A launch timeout can also mention Login Items. Keep its diagnostic visible.
+    static func requiresLoginApproval(_ message: String) -> Bool {
+        message.hasPrefix("Allow ChordRunner in Login Items & Extensions") ||
+            message.hasPrefix("Allow ChordRunner in System Settings → General → Login Items & Extensions")
+    }
+
     static func run(
         _ args: [String],
         executable: URL? = Bundle.main.url(forResource: "chordrunner", withExtension: nil)

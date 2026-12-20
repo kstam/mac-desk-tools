@@ -3,9 +3,13 @@ import ServiceManagement
 
 @MainActor
 private final class LaunchModel: ObservableObject {
-    enum Phase { case checking, install, updating, attention, ready }
+    enum Phase { case checking, install, updating, approval, attention, ready }
     @Published var phase = Phase.checking
     @Published var message = ""
+
+    var checkLoginItemsOnReturn: Bool {
+        phase == .approval || (phase == .attention && message.contains("Login Items"))
+    }
 
     func prepare(_ action: String = "launch") async {
         phase = .checking
@@ -19,9 +23,9 @@ private final class LaunchModel: ObservableObject {
         case (false, _) where KeyboardStatus.isFailure(result) || result.hasPrefix(ListenerJobs.failurePrefix):
             phase = .ready
         case (true, "install"): phase = .install
-        case (true, "permissions"):
-            message = "Allow ChordRunner in General → Login Items & Extensions, then click Continue."
-            phase = .attention
+        case (true, "permissions"): phase = .approval
+        case (false, _) where Control.requiresLoginApproval(result):
+            phase = .approval
         default:
             message = String(result.prefix(600))
             phase = .attention
@@ -78,7 +82,7 @@ struct LaunchWindow: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
-                    Text(installed ? "Set up ChordRunner" : "Install ChordRunner")
+                    Text(installed ? "Set up Script Shortcut" : "Install ChordRunner")
                         .font(.title2.weight(.semibold))
                 }
                 if !installed {
@@ -97,16 +101,18 @@ struct LaunchWindow: View {
                             ProgressView().controlSize(.small)
                             Text(model.phase == .updating ? "Refreshing the keyboard helper…" : "Checking setup…")
                         }
-                    case .install, .attention:
+                    case .install, .approval, .attention:
                         if model.phase == .install {
-                            Text("Click Continue to register the keyboard helper, which runs as root. Approve ChordRunner under Login Items & Extensions when prompted.")
-                            Text("Your shortcut runs the script as you, even while this Mac is locked.")
-                                .foregroundStyle(.secondary)
+                            Text("Connect your Magic Keyboard by USB. Click **Continue** to register the keyboard helper.")
+                            Text("The helper runs as root to detect your shortcut. Your script runs as you, even when your Mac is locked.")
+                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        } else if model.phase == .approval {
+                            LoginItemsGuide(returnStep: Text("Return to ChordRunner. Click **Continue** if it’s still shown."))
                         } else {
                             Text(model.message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
                         HStack {
-                            if model.message.contains("Login Items") {
+                            if model.phase == .attention && model.message.contains("Login Items") {
                                 Button("Login Items…") { SMAppService.openSystemSettingsLoginItems() }
                             }
                             Spacer()
@@ -119,12 +125,32 @@ struct LaunchWindow: View {
                 }
             }
             .padding(22).frame(width: 460)
-            .focusedSceneValue(\.canUninstall, model.phase == .install || model.phase == .attention)
+            .focusedSceneValue(\.canUninstall, model.phase == .install || model.phase == .approval || model.phase == .attention)
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active && model.phase == .attention && model.message.contains("Login Items") {
+                if phase == .active && model.checkLoginItemsOnReturn {
                     Task { await model.prepare() }
                 }
             }
         }
+    }
+}
+
+struct LoginItemsGuide: View {
+    let returnStep: Text
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text("Allow background activity").font(.headline).accessibilityAddTraits(.isHeader)
+            Divider()
+            HStack {
+                PermissionStep(1, Text("Open **General → Login Items & Extensions** in System Settings."))
+                Spacer(minLength: 8)
+                Button("Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            PermissionStep(2, Text("Turn on **ChordRunner** under **App Background Activity**. Leave **Open at Login** unchanged."))
+            PermissionStep(3, returnStep)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16).background(.background, in: RoundedRectangle(cornerRadius: 12))
     }
 }

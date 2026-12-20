@@ -13,6 +13,9 @@ enum SetupTests {
         precondition(KeyboardStatus.failure(kIOReturnExclusiveAccess).contains("exclusive"))
         precondition(!KeyboardStatus.failure(kIOReturnError).contains("Input Monitoring"))
 
+        precondition(Control.requiresLoginApproval("Allow ChordRunner in System Settings → General → Login Items & Extensions. Then click Continue."))
+        precondition(!Control.requiresLoginApproval("The login agent timed out waiting for the keyboard helper. Check Login Items & Extensions."))
+
         var permission = "unknown"
         var listener = "Stopped. ChordRunner agent: missing"
         var opened = 0, requests = 0, retries = 0, saves = 0, repairs = 0
@@ -54,10 +57,10 @@ enum SetupTests {
         precondition(opened == 2 && requests == 1)
         permission = "granted"
         await model.refresh(recheck: true)
-        precondition(model.title == "Choose a script" && retries == 0 && saves == 0)
+        precondition(model.title == "Record a shortcut" && !model.testAvailable && retries == 0 && saves == 0)
 
         model.chord = "ctrl+opt+cmd+k"
-        precondition(model.testAvailable)
+        precondition(model.title == "Choose a script" && model.testAvailable && !model.canSave)
         await model.save(test: true)
         precondition(model.title == "Listening" && model.testMessage!.contains("Press"))
         listener = "Listening. Last script exit 0"
@@ -152,10 +155,15 @@ enum SetupTests {
         await model.save(test: true)
         listener = failed
         await model.refresh()
-        precondition(model.launchFailed && model.canSave && model.error == saveFailure)
+        precondition(model.launchFailed && model.canSave && model.needsLoginApproval && model.error == saveFailure)
+        precondition(model.title == "Allow background activity")
         saveFailure = nil
         await model.save()
-        precondition(model.online && repairs == 3 && model.error == nil)
+        precondition(model.online && !model.needsLoginApproval && repairs == 3 && model.error == nil)
+        // The approved listener can resume on its own before another Save.
+        model.error = "Allow ChordRunner in Login Items & Extensions, then click Save."
+        await model.refresh(recheck: true)
+        precondition(model.online && !model.needsLoginApproval && model.error == nil)
         print("Input Monitoring, listener recovery and shortcut test checks passed")
     }
 }

@@ -3,10 +3,12 @@ import Security
 
 let service = "local.chordrunner.helper"
 @objc protocol Detector {
+    func selectHyper(_ usage: UInt32, reply: @escaping () -> Void)
     func listen(_ shortcut: String, reply: @escaping (Int32) -> Void)
 }
 @objc protocol Receiver {
     func trigger(at timestamp: UInt64)
+    func triggerHyper(at timestamp: UInt64)
 }
 
 // Restrict each end of the connection to the exact locally signed peer.

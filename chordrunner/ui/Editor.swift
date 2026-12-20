@@ -36,9 +36,10 @@ final class Editor: ObservableObject {
     private var pause: FileHandle?
     private var draft: Settings { Settings(shortcut: chord, script: path) }
     var launchFailed: Bool { detail.hasPrefix(ListenerJobs.failurePrefix) }
+    var needsLoginApproval: Bool { error.map(Control.requiresLoginApproval) ?? false }
     var canSave: Bool {
         !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty &&
-            (draft != baseline || (!online && (!launchFailed || error?.hasPrefix("Allow ChordRunner in Login Items") == true)))
+            (draft != baseline || (!online && (!launchFailed || needsLoginApproval)))
     }
 
     var inputDenied: Bool { detail.hasPrefix(KeyboardStatus.denied) }
@@ -67,9 +68,10 @@ final class Editor: ObservableObject {
             if checkingAccess { return "Checking…" }
             return accessError == nil ? "Input Monitoring required" : "Check Input Monitoring"
         }
+        if needsLoginApproval { return "Allow background activity" }
         if launchFailed { return "Launch failed" }
-        if path.isEmpty { return "Choose a script" }
         if chord.isEmpty { return "Record a shortcut" }
+        if path.isEmpty { return "Choose a script" }
         if KeyboardStatus.isFailure(detail) { return "Keyboard unavailable" }
         return draft != baseline ? "Ready to save" : "Save to start"
     }
@@ -110,7 +112,8 @@ final class Editor: ObservableObject {
         status = online ? "Listening" : "Stopped"
         if online {
             accessError = nil
-            if error?.hasPrefix(KeyboardStatus.denied) == true || error?.hasPrefix(ListenerJobs.failurePrefix) == true {
+            if error?.hasPrefix(KeyboardStatus.denied) == true || error?.hasPrefix(ListenerJobs.failurePrefix) == true
+                || (needsLoginApproval && draft == baseline) {
                 error = nil
             }
         } else if recheck || (access == nil && accessError == nil) {
@@ -164,11 +167,6 @@ final class Editor: ObservableObject {
                 showFailure(message)
             }
         }
-    }
-
-    func revealHelper() {
-        let helper = URL(fileURLWithPath: Layout.installed.path(Layout.app))
-        NSWorkspace.shared.activateFileViewerSelecting([helper])
     }
 
     func save(test: Bool = false) async {

@@ -26,6 +26,15 @@ final class Listener: NSObject, NSXPCListenerDelegate, Detector {
         return true
     }
 
+    func selectHyper(_ usage: UInt32, reply: @escaping () -> Void) {
+        guard let peer = NSXPCConnection.current() else { return }
+        DispatchQueue.main.async {
+            guard self.active === peer else { return }
+            self.keyboard?.selectHyper(usage)
+            reply()
+        }
+    }
+
     func listen(_ text: String, reply: @escaping (Int32) -> Void) {
         guard let peer = NSXPCConnection.current(), let shortcut = Shortcut(text) else {
             reply(-1)
@@ -35,8 +44,12 @@ final class Listener: NSObject, NSXPCListenerDelegate, Detector {
             self.keyboard?.stop()
             if self.active !== peer { self.active?.invalidate() }
             self.active = peer
-            let keyboard = Keyboard(shortcut, owner: self.owner) { [weak peer] timestamp in
-                (peer?.remoteObjectProxy as? Receiver)?.trigger(at: timestamp)
+            let keyboard = Keyboard(shortcut, owner: self.owner) { [weak peer] match, timestamp in
+                guard let runner = peer?.remoteObjectProxy as? Receiver else { return }
+                switch match {
+                case .physical: runner.trigger(at: timestamp)
+                case .hyper: runner.triggerHyper(at: timestamp)
+                }
             }
             self.keyboard = keyboard
             let result = keyboard.start()

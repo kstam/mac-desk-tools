@@ -26,7 +26,8 @@ do {
     let settings = try Settings.read(Settings.file)
     let connection = NSXPCConnection(machServiceName: service, options: .privileged)
     connection.setCodeSigningRequirement(peer)
-    connection.exportedObject = Runner(settings, report: report)
+    let runner = Runner(settings, report: report)
+    connection.exportedObject = runner
     connection.exportedInterface = NSXPCInterface(with: Receiver.self)
     connection.remoteObjectInterface = NSXPCInterface(with: Detector.self)
     connection.interruptionHandler = { report("Detector disconnected"); exit(1) }
@@ -43,7 +44,18 @@ do {
             if message.hasPrefix(KeyboardStatus.denied) { return }
             exit(1)
         }
-        report("Listening")
+        DispatchQueue.main.async {
+            if Shortcut(settings.shortcut)?.supportsHyper == true {
+                let binary = root.appendingPathComponent("ChordRunnerHyperKey.app/Contents/MacOS/ChordRunnerHyperKey")
+                let binding = HyperBinding(folder: Settings.folder, running: { pid in
+                    var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+                    return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == binary.path
+                })
+                runner.hyper = binding
+                binding.watch { detector.selectHyper($0, reply: $1) }
+            }
+            report("Listening")
+        }
     }
     withExtendedLifetime(connection) { dispatchMain() }
 } catch {

@@ -1,6 +1,6 @@
 # Build a local ChordRunner installer
 
-Use this workflow to install or upgrade ChordRunner on the Mac that builds it. These instructions cover 1.6.8 (build 27). **No Apple Account or Developer Program membership is needed.** For tests only, use [From source](README.md#from-source).
+Use this workflow to install or upgrade ChordRunner on the Mac that builds it. These instructions cover 1.6.13 (build 32). **No Apple Account or Developer Program membership is needed.** For tests only, use [From source](README.md#from-source).
 
 The local build signs ChordRunner, its helper, the login agents and the installer policy executable. **The two `.pkg` files remain unsigned.** Keep them on the build Mac. For distribution, use the [Developer ID and notarization workflow](README.md#create-a-signed-disk-image).
 
@@ -90,7 +90,7 @@ Check that the printed version and build are the ones you intended. `pkgutil --c
 ## Install and confirm
 
 1. In Finder, use **Go → Go to Folder** and paste the printed directory. Double-click **Install ChordRunner.pkg** and complete macOS Installer yourself. Save the matching **Remove ChordRunner.pkg** alongside it.
-2. Open ChordRunner from Applications. For [Hyper Key](README.md#hyper-key) alone, select that tab and follow its setup, then skip to step 3. For Script Shortcut, click **Continue** on first use. Follow [Login Items and Input Monitoring](README.md#permissions) if prompted. On a fresh install, review the saved settings before clicking **Save**. Wait for **Listening**.
+2. Open ChordRunner from Applications. For [Hyper Key](README.md#hyper-key) alone, select that tab and follow its setup, then skip to step 3. For **Script Shortcut**, click **Continue** on first use. Follow [the permission steps](README.md#permissions) for **ChordRunner** in Login Items and **ChordRunnerHelper** in Input Monitoring. Record a shortcut or review your existing one, choose your script and click **Save** if needed. Wait for **Listening**.
 3. Run `./bin/chordrunner status` for Script Shortcut or `./bin/chordrunner hyper-key status` for Hyper Key. Check the retained uninstaller in the same shell where you set `pair`.
 
    ```sh
@@ -99,7 +99,7 @@ Check that the printed version and build are the ones you intended. `pkgutil --c
      echo "Installed removal package matches."
    ```
 
-4. For a harmless Script Shortcut test, follow [Test the shortcut](README.md#test-the-shortcut) with `/usr/bin/true`. Start a fresh test before each unlocked and locked press. Expect a new exit 0 each time. The test saves the selected script, so preserve any existing custom binding before replacing it.
+4. For a harmless Script Shortcut test, follow [Test the shortcut](README.md#test-the-shortcut) with `/usr/bin/true`. Start a fresh test before each unlocked and locked press. For [Hyper Key bindings](README.md#use-hyper-key-with-script-shortcut), use the same Hyper combination for both presses. Expect a new exit 0 each time. The test saves the selected script, so preserve any existing custom binding before replacing it.
 
 ## Recovery
 

@@ -12,17 +12,35 @@ enum Checks {
         for mask in 0..<256 {
             var state = Shortcut.State()
             for bit in 0..<8 where mask & (1 << bit) != 0 {
-                precondition(!state.update(chord, UInt32(224 + bit), down: true))
+                precondition(state.update(chord, UInt32(224 + bit), down: true) == nil)
             }
-            let expected = (mask & 15 | mask >> 4) == 13
-            precondition(!state.update(chord, 14, down: true))
+            let expected: Shortcut.Match? = (mask & 15 | mask >> 4) == 13 ? .physical : nil
+            precondition(state.update(chord, 14, down: true) == nil)
             precondition(state.update(chord, 13, down: true) == expected)
-            precondition(!state.update(chord, 13, down: true))
-            precondition(!state.update(chord, 13, down: false))
+            precondition(state.update(chord, 13, down: true) == nil)
+            precondition(state.update(chord, 13, down: false) == nil)
             precondition(state.update(chord, 13, down: true) == expected)
-            for key in chord.usages { precondition(!state.update(chord, key, down: false)) }
-            precondition(!state.update(chord, 13, down: true))
+            for key in chord.usages { precondition(state.update(chord, key, down: false) == nil) }
+            precondition(state.update(chord, 13, down: true) == nil)
         }
+        var ordinary = chord
+        ordinary.selectHyper(0x39)
+        precondition(ordinary.hyperUsage == nil && ordinary.usages == chord.usages)
+        var four = Shortcut("ctrl+opt+shift+cmd+k")!
+        var usb = Shortcut.State()
+        for invalid: UInt32 in [0, 4, 14, 0x38, 0x3a, 0xe8, .max] {
+            four.selectHyper(invalid)
+            precondition(four.hyperUsage == nil && four.usages.count == 9)
+        }
+        precondition(usb.update(four, 0x39, down: true) == nil)
+        precondition(usb.update(four, 14, down: true) == nil)
+        four.selectHyper(0x39)
+        precondition(usb.update(four, 0x39, down: true) == nil)
+        precondition(usb.update(four, 14, down: true) == nil) // already held
+        precondition(usb.update(four, 14, down: false) == nil)
+        usb.resetHyper()
+        precondition(usb.update(four, 14, down: true) == nil)
+
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }

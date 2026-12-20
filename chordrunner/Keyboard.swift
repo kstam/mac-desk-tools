@@ -4,13 +4,13 @@ import SystemConfiguration
 
 // Main run loop only. No input reports, event injection or keyboard seizure.
 final class Keyboard {
-    let shortcut: Shortcut
+    private var shortcut: Shortcut
     let owner: uid_t
-    let matched: (UInt64) -> Void
+    let matched: (Shortcut.Match, UInt64) -> Void
     let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
     var states: [ObjectIdentifier: Shortcut.State] = [:]
 
-    init(_ shortcut: Shortcut, owner: uid_t, matched: @escaping (UInt64) -> Void) {
+    init(_ shortcut: Shortcut, owner: uid_t, matched: @escaping (Shortcut.Match, UInt64) -> Void) {
         self.shortcut = shortcut
         self.owner = owner
         self.matched = matched
@@ -20,10 +20,7 @@ final class Keyboard {
         let match: [String: Any] = [kIOHIDVendorIDKey: 1452, kIOHIDProductIDKey: 615,
             kIOHIDTransportKey: "USB", kIOHIDPrimaryUsagePageKey: 1, kIOHIDPrimaryUsageKey: 6]
         IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
-        let filters = shortcut.usages.map {
-            [kIOHIDElementUsagePageKey: UInt32(7), kIOHIDElementUsageKey: $0]
-        }
-        IOHIDManagerSetInputValueMatchingMultiple(manager, filters as CFArray)
+        applyFilters()
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, { ptr, result, _, device in
             guard result == kIOReturnSuccess, let ptr else { return }
@@ -43,15 +40,29 @@ final class Keyboard {
         return IOHIDManagerOpen(manager, 0)
     }
 
+    private func applyFilters() {
+        let filters = shortcut.usages.map {
+            [kIOHIDElementUsagePageKey: UInt32(7), kIOHIDElementUsageKey: $0]
+        }
+        IOHIDManagerSetInputValueMatchingMultiple(manager, filters as CFArray)
+    }
+
+    func selectHyper(_ usage: UInt32) {
+        let old = shortcut.usages
+        shortcut.selectHyper(usage)
+        for id in states.keys { states[id]?.resetHyper() }
+        if old != shortcut.usages { applyFilters() }
+    }
+
     private func handle(_ value: IOHIDValue) {
         let element = IOHIDValueGetElement(value)
         guard IOHIDElementGetUsagePage(element) == 7 else { return }
         let device = ObjectIdentifier(IOHIDElementGetDevice(element))
-        guard states[device]?.update(shortcut, IOHIDElementGetUsage(element),
-                                     down: IOHIDValueGetIntegerValue(value) != 0) == true else { return }
+        guard let match = states[device]?.update(shortcut, IOHIDElementGetUsage(element),
+                                                 down: IOHIDValueGetIntegerValue(value) != 0) else { return }
         var uid: uid_t = 0
         guard SCDynamicStoreCopyConsoleUser(nil, &uid, nil) != nil, uid == owner else { return }
-        matched(IOHIDValueGetTimeStamp(value))
+        matched(match, IOHIDValueGetTimeStamp(value))
     }
 
     func stop() {

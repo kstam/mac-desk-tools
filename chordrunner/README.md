@@ -21,7 +21,7 @@ Run commands in this guide from `chordrunner/` unless a step specifies the repos
 
 These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
-1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.6.8-27-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.6.13-32-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
 2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
 3. Open **ChordRunner** from **Applications**. For [Hyper Key](#hyper-key) alone, select its tab. For Script Shortcut, click **Continue** on first use and follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
 4. Eject the image. The app keeps its matching uninstaller on this Mac. You can also keep the DMG as a backup.
@@ -48,17 +48,20 @@ Follow the [local installer runbook](LOCAL_INSTALLER.md) for first setup, repeat
 
 ### Permissions
 
-These steps are for Script Shortcut. [Hyper Key](#hyper-key) has its own permissions.
+Connect your supported Magic Keyboard by USB. Open **Applications → ChordRunner → Script Shortcut** and click **Continue** on first use. Skip approvals you’ve already granted. You can leave [Hyper Key](#hyper-key) off.
 
-1. In **System Settings → General → Login Items & Extensions**, allow **ChordRunner** under **App Background Activity**. Return to ChordRunner. You can leave **Open at Login** alone.
-2. Click **Allow Input Monitoring…**. ChordRunner launches its embedded helper as your login user to ask macOS for permission. Enable **ChordRunnerHelper** in **Privacy & Security → Input Monitoring**. If it’s missing, return to ChordRunner, click **Show Helper in Finder** and add the selected app using **+** in Input Monitoring. You can drag the selected app into the file picker.
-3. Return to ChordRunner. It checks the permission again and retries a previously denied listener. On first setup, record a shortcut and choose a script or [test it](#test-the-shortcut). The login agent starts when you save.
+1. If ChordRunner asks to run in the background, click **Login Items…**. In **General → Login Items & Extensions**, turn on **ChordRunner** under **App Background Activity**. Leave **Open at Login** unchanged. Return to ChordRunner and click **Continue** if it’s still shown.
+2. Click **Allow Input Monitoring…**. In **Privacy & Security → Input Monitoring**, turn on **ChordRunnerHelper** and confirm if asked. The helper reads keyboard input to detect your shortcut. The settings app and script runner don’t need this permission.
+3. Return to **ChordRunner** to recheck access automatically. If the keyboard previously denied access, ChordRunner retries the saved shortcut listener.
+4. On first use, click **Record shortcut**, press a combination such as **⌃⌥⌘J**, then [test the shortcut](#test-the-shortcut) or [choose your script and save](#in-applications). Look for **Listening**.
 
-If the setting is locked, or the keyboard still reports **0xe00002e2** after approval, contact your administrator. The error means the keyboard could not be opened with the current permissions. The app cannot determine which policy caused it. The settings window and script runner need no Input Monitoring grant.
+**Can’t find ChordRunnerHelper?** Expand that section in ChordRunner and click **Copy App Path**. In Input Monitoring, click **+**, then **Choose App…** if shown. In the file picker, press **⇧⌘G**, paste the path and press **Return**. Select **ChordRunnerHelper** and turn it on. **ChordRunnerHyperKey** is a separate app for Hyper Key.
+
+If the switch is locked or the keyboard still reports **0xe00002e2** after approval, contact your administrator. The error means the keyboard could not be opened with the current permissions. The app cannot determine which policy caused it.
 
 ### If macOS cannot launch a service
 
-After saving or updating, wait for **Listening**. If macOS requests Login Items approval, grant it and return to ChordRunner. When macOS reports a stale launch requirement, ChordRunner waits for the system to retry. If the same job still fails and both services are enabled, ChordRunner refreshes the registrations once for that failing service. The login agent and keyboard helper can each need this step. Checking status never triggers a refresh.
+After saving or updating, wait for **Listening**. If macOS requests Login Items approval, allow background activity for **ChordRunner**, return to the app and click **Save** if prompted. When macOS reports a stale launch requirement, ChordRunner waits for the system to retry. If the same job still fails and both services are enabled, ChordRunner refreshes the registrations once for that failing service. The login agent and keyboard helper can each need this step. Checking status never triggers a refresh.
 
 If ChordRunner shows **Launch failed**, note which service failed and the exit code. Choose **Repair Listener**, or run `./bin/chordrunner repair` from the ChordRunner directory. This uses your saved shortcut and script. It leaves unsaved edits and Input Monitoring permissions alone.
 
@@ -71,7 +74,12 @@ Repair checks for a current launch failure, stops the login agent before the hel
 
 ## Test the shortcut
 
-On a new setup, record a shortcut and click **Use Test Script**. This saves `/usr/bin/true`. Wait for **Listening**, press the shortcut on the USB keyboard and look for **Test passed**. Click **Start Fresh Test** and wait for the previous result to clear. Lock with **⌃⌘Q**, press the shortcut once, wait five seconds and unlock. Check for a new **Test passed** before selecting your real script. A configured custom script hides the test button to prevent accidental replacement.
+On a new setup, record your shortcut and leave the script field empty. The test button stays hidden if you already have a custom script.
+
+1. Click **Use Test Script**. This saves `/usr/bin/true` and starts the listener.
+2. **Unlocked** — Wait for **Listening**, press the shortcut once on the USB keyboard and check for **Test passed**.
+3. **Locked** — Click **Start Fresh Test** and wait for the previous result to clear. Lock with **⌃⌘Q**, press the shortcut once, wait five seconds and unlock. Check for a new **Test passed**.
+4. Click **Choose…**, select your real executable and click **Save**. Wait for **Listening**. Saving won’t run the script.
 
 Alternatively, from the source directory, save a test binding with the CLI. This replaces the current binding.
 
@@ -83,7 +91,7 @@ Press **⌃⌥⌘J** once, then run `./bin/chordrunner status`. Look for **Last 
 
 ## Hyper Key
 
-Available from 1.6.0. Hold the selected key and press a second key to send Control, Option, Command and Shift together with it. For example, Caps Lock + J becomes ⌃⌥⌘⇧J. A solo tap keeps the original action. For Caps Lock, a tap lasts up to 300 ms. A longer hold or a chord leaves the lock state unchanged.
+Available from 1.6.0. Hold the selected key and press a second key to send Control, Option, Command and Shift together with it. For example, Caps Lock + J becomes ⌃⌥⌘⇧J. macOS handles solo taps and may ignore very short Caps Lock presses. ChordRunner never turns Caps Lock on. If a chord or a hold longer than 300 ms turns it on, ChordRunner clears it on release. If macOS turns Caps Lock off, ChordRunner leaves it off.
 
 Open **Applications → ChordRunner → Hyper Key**. Choose **Caps Lock** or the left or right **Control**, **Shift**, **Option** or **Command**. Keep its usual macOS assignment and disable competing remaps for that key. Turn on **Hyper Key**. If prompted, allow ChordRunner under **General → Login Items & Extensions**.
 
@@ -112,11 +120,31 @@ On macOS 27.3, repeated checks in one process can reuse an earlier denial. Durin
 
 ### Check that Hyper Key works
 
-Look for **Active** and the selected key. Hyper Key starts automatically after approval. You can close the window. To test it, open a shortcut recorder in another app, hold the selected key and press a letter. Check for all four modifiers, then cancel without saving. Test a solo tap and, for a modifier, check that the opposite side still works normally. Turning off Hyper Key stops its agent immediately.
+Look for **Active** and the selected key. Hyper Key starts automatically after approval. You can close the window. Turning off Hyper Key stops its agent immediately.
+
+1. Open a shortcut recorder in another app. Pick a letter that won’t trigger your saved Script Shortcut. Hold your Hyper key, press the letter once and release both. For example, Caps Lock + A should show **⌃⌥⇧⌘A**. Cancel without saving.
+2. If the recorder only shows the letter, compare it with the same shortcut using all four physical modifiers. A beep alone doesn’t tell you which keys the app received.
+3. Check a shortcut that already has an action assigned. It should run once. Test a solo tap and, for a modifier, check that the opposite side still works normally.
+
+**If Caps Lock stays on**, turn off **Hyper Key** in ChordRunner. Closing the window leaves the remapper running. Once the status reads **Off**, press Caps Lock once if needed and check that you can type lowercase. The original physical Script Shortcut still works.
 
 On launch after an upgrade, ChordRunner refreshes an enabled Hyper Key job if its recorded executable hash still belongs to an older build. It preserves your key selection. Disabled services and pending approvals stay untouched. Checking status never registers a service or triggers a permission request.
 
-The installed agent is `/Applications/ChordRunner.app/Contents/Helpers/ChordRunnerHyperKey.app`. The separate login agent processes keyboard events locally on built-in and external keyboards. It pauses while the session is locked or inactive and during Secure Input. It does not log keystrokes or change the keyboard mapping table. The script detector still matches physical keys on its supported USB keyboard. Hyper Key cannot synthesize a match for it. Avoid assigning conflicting physical combinations.
+The installed agent is `/Applications/ChordRunner.app/Contents/Helpers/ChordRunnerHyperKey.app`. The separate login agent processes keyboard events locally on built-in and external keyboards. It pauses while the session is locked or inactive and during Secure Input. It does not log keystrokes or change the keyboard mapping table. Avoid assigning the same combination in another app. ChordRunner does not consume the shortcut.
+
+### Use Hyper Key with Script Shortcut
+
+With Hyper Key enabled, the same **Hyper + K** gesture runs a saved **⌃⌥⇧⌘K** shortcut whether your Mac is unlocked or locked. You can keep your existing four-modifier binding.
+
+1. While unlocked, check that **Hyper Key** shows **Active** and **Script Shortcut** shows **Listening**.
+2. Hold your selected Hyper key, press the letter or digit once and release both keys on the **same supported USB Magic Keyboard**. For example, hold **Caps Lock** and press **K**. Turning Caps Lock on and then pressing K won’t match.
+3. While signed in and locked, use the same gesture. Only the saved script shortcut works this way. General remapping stays paused. macOS still receives the physical keys, so Caps Lock may toggle or a character may appear in the password field.
+
+The four physical modifiers still work, including when Hyper Key is off or an unlocked app is using Secure Input. Anyone at the supported keyboard can run the configured script while this Mac is locked.
+
+To verify the shortcut without running your real script, follow [Test the shortcut](#test-the-shortcut). Use the same Hyper combination for both tests, starting a fresh test before locking.
+
+### Configure Hyper Key from the CLI
 
 The CLI uses the same settings in `~/.config/chordrunner/hyper.json`. Use `caps-lock` or prefix `control`, `shift`, `option` or `command` with `left-` or `right-`.
 
@@ -128,7 +156,7 @@ The CLI uses the same settings in `~/.config/chordrunner/hyper.json`. Use `caps-
 
 ## In Applications
 
-Open **ChordRunner → Script Shortcut**. Click the shortcut and wait for **Paused** before pressing your new combination. Escape cancels recording. Press the physical modifiers you want the USB keyboard to match. Holding Hyper Key alone cannot stand in for four physical modifiers. While recording, the agent blocks launches and discards any match from the recording session that arrives late. The previous shortcut resumes when recording ends and stays active until you save. If the app still shows **Stopped** after recording, click **Save** to restart the listener.
+Open **ChordRunner → Script Shortcut**. Click **Record shortcut** or your current shortcut and wait for **Paused** before pressing your new combination. Escape cancels recording. Use a letter or digit with at least two physical modifiers, including Control (⌃) or Command (⌘). You can also hold [Hyper Key](#use-hyper-key-with-script-shortcut) and press the letter or digit to record all four modifiers. While recording, the agent blocks launches and discards any match from the recording session that arrives late. The previous shortcut resumes when recording ends and stays active until you save. If the app still shows **Stopped** after recording, click **Save** to restart the listener.
 
 Click **Choose…** to pick an executable, or paste its full path into **Script**. Click **Save** and look for **Listening**. Closing this window leaves the shortcut working. The settings window needs no Input Monitoring permission.
 
@@ -141,7 +169,7 @@ Replace the example path with your own trusted executable. Both interfaces valid
 ./bin/chordrunner status
 ```
 
-- **shortcut** — Use two or more of `ctrl`, `opt`, `cmd`, `shift`, including `ctrl` or `cmd`, then a physical A–Z or 0–9 key. Either side works. Caps Lock is ignored. An extra modifier prevents a match.
+- **shortcut** — Use two or more of `ctrl`, `opt`, `cmd`, `shift`, including `ctrl` or `cmd`, then a physical A–Z or 0–9 key. Either side works for physical modifiers. An extra modifier prevents an ordinary match. Use `ctrl+opt+shift+cmd+k` for Hyper + K. The Caps Lock toggle state does not count as a modifier.
 - **script** — Use the absolute path of a trusted executable. Shell scripts need a shebang such as `#!/bin/zsh` and execute permission. Put any arguments inside the script. It runs as you, from your home directory, with no interactive shell. Use absolute paths to tools. Anyone with physical access to the keyboard can trigger this script while the Mac is locked.
 
 ## Updates
@@ -186,7 +214,7 @@ After the services stop, double-click that original removal package and approve 
 
 ## Scope
 
-The detector runs as root and subscribes to the chosen key and modifier keys on wired Apple Magic Keyboards with USB vendor 1452 and product 615. Key matching is per device. The Input Monitoring permission is broader than this filter. The detector never receives the script path. For each match it sends only the event timestamp over XPC to a separate runner for the installing account. Each side checks the other executable's code signature. The runner suppresses repeats, concurrent invocations and triggers within one second of the previous launch. The agent records status and exit information. The editor saves the boot identifier and the time recording stopped in `~/.config/chordrunner/recording.lock` so the agent can discard delayed matches.
+The detector runs as root and subscribes to the chosen key and modifier keys on wired Apple Magic Keyboards with USB vendor 1452 and product 615. Key matching is per device. For a four-modifier shortcut, the login agent also tells the detector which physical Hyper key is active. It rechecks the remapper’s process, selected key and session state before accepting a physical Hyper match. A lock or unlock clears the held Hyper key. Inactive sessions and Secure Input in unlocked apps block Hyper matches. The Input Monitoring permission is broader than this filter. The detector never receives the script path. For each match it sends only the event timestamp over XPC to a separate runner for the installing account. Each side checks the other executable's code signature. The runner suppresses repeats, concurrent invocations and triggers within one second of the previous launch. The agent records status and exit information. The editor saves the boot identifier and the time recording stopped in `~/.config/chordrunner/recording.lock` so the agent can discard delayed matches.
 
 The app contains both script executables and the independent Hyper Key agent in `Contents/Helpers` and the service definitions in `Contents/Library/LaunchAgents` and `Contents/Library/LaunchDaemons`. The detector is a launchd system service. The script agent starts at login after configuration. It works in a signed-in session. FileVault startup, sleep and the logged-out screen are unsupported. Only one login account per Mac is supported.
 

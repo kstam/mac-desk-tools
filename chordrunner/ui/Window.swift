@@ -70,14 +70,26 @@ struct SettingsWindow: View {
             ProgressView("Checking Input Monitoring…").controlSize(.small)
         } else {
             if model.access == "granted" {
-                Text("Input Monitoring is enabled for ChordRunnerHelper. The keyboard still refused access.")
+                Text("Input Monitoring is on for **ChordRunnerHelper**, but the keyboard still denied access.")
             } else {
-                Text("Allow ChordRunnerHelper to listen for your shortcut").font(.headline)
-                Text("Turn on ChordRunnerHelper in Privacy & Security → Input Monitoring, then return here. If the switch is locked, contact your administrator.")
-                if model.requested {
-                    Text("Helper missing? Click + in Input Monitoring and add the app shown in Finder.")
-                    Button("Show Helper in Finder") { model.revealHelper() }
+                VStack(alignment: .leading, spacing: 13) {
+                    Text("Allow Input Monitoring").font(.headline).accessibilityAddTraits(.isHeader)
+                    Divider()
+                    HStack {
+                        PermissionStep(1, Text("Use this button to open **Privacy & Security → Input Monitoring**."))
+                        Spacer(minLength: 8)
+                        Button(model.requested ? "Open Input Monitoring…" : "Allow Input Monitoring…") {
+                            Task { await model.checkAccess(request: true) }
+                        }.keyboardShortcut(.defaultAction)
+                    }
+                    PermissionStep(2, Text("Turn on **ChordRunnerHelper** and confirm if macOS asks. If the switch is locked, contact your administrator."))
+                    PermissionStep(3, Text("Return to **ChordRunner**. It checks access automatically."))
+                    PermissionNote("Input Monitoring lets the helper read keyboard input. It checks for your shortcut and sends only the time of a match to the script runner.")
+                    Divider()
+                    MissingAppHelp(app: URL(fileURLWithPath: Layout.installed.path(Layout.app)))
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(16).background(.background, in: RoundedRectangle(cornerRadius: 12))
             }
             if model.inputDenied {
                 Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
@@ -92,10 +104,6 @@ struct SettingsWindow: View {
                 if model.access == "granted" {
                     Button("Try Again") { Task { await model.checkAccess(retry: true) } }
                         .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(model.requested ? "Open Input Monitoring…" : "Allow Input Monitoring…") {
-                        Task { await model.checkAccess(request: true) }
-                    }.keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -124,8 +132,11 @@ struct SettingsWindow: View {
             }
             if model.recording {
                 Text("Press your shortcut. Esc cancels.").foregroundStyle(.tint)
+            } else if Shortcut(model.chord)?.supportsHyper == true {
+                Text("Hold your enabled Hyper key and press the last key on the same USB Magic Keyboard. This also works when locked. The lock screen still receives the keys.")
+                    .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Use a letter or digit with at least two modifiers, including ⌃ or ⌘.")
+                Text("Press a letter or digit with at least two modifiers, including Control (⌃) or Command (⌘). For example, ⌃⌥⌘J.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Divider()
@@ -143,21 +154,29 @@ struct SettingsWindow: View {
         if model.busy {
             ProgressView("macOS may take a moment to refresh background services. Approve Login Items if prompted.")
                 .controlSize(.small).font(.callout)
+        } else if model.needsLoginApproval {
+            LoginItemsGuide(returnStep: Text("Return to ChordRunner and click **Save**."))
         } else if !model.recording && model.chord.isEmpty && model.path.isEmpty {
-            Text("Record a shortcut, then choose your script or try a harmless test.").foregroundStyle(.secondary)
+            Text("Click **Record shortcut** first. You can test it before choosing a script.")
+                .foregroundStyle(.secondary)
         } else if model.testAvailable {
             HStack {
                 Button(model.path.isEmpty ? "Use Test Script" : "Start Fresh Test") { Task { await model.save(test: true) } }
-                Text("Saves /usr/bin/true and clears the last result.").font(.callout)
+                Text("Saves /usr/bin/true for a harmless test and clears the last result.").font(.callout)
             }
+        } else if model.canSave && !model.launchFailed {
+            Text("Click **Save**, then look for **Listening**. Saving won’t run the script.")
+                .foregroundStyle(.secondary)
         }
         if model.launchFailed {
             Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Repair Listener") { Task { await model.repair() } }
-                    .disabled(model.busy || model.recording || model.conflict)
-                Text("Uses your saved settings. macOS may ask for approval again.").font(.callout)
+            if !model.needsLoginApproval {
+                HStack {
+                    Button("Repair Listener") { Task { await model.repair() } }
+                        .disabled(model.busy || model.recording || model.conflict)
+                    Text("Uses your saved settings. macOS may ask for approval again.").font(.callout)
+                }
             }
         } else if let message = model.testMessage {
             Text(message).textSelection(.enabled)
@@ -169,7 +188,7 @@ struct SettingsWindow: View {
         }
         Text("Anyone at this keyboard can run the script while your Mac is locked.")
             .foregroundStyle(.secondary).font(.callout)
-        if let error = model.error {
+        if let error = model.error, !model.needsLoginApproval {
             Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
         HStack {

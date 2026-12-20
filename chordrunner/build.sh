@@ -34,24 +34,27 @@ mkdir -p "$hyper/Contents/MacOS" "$hyper/Contents/Resources" "$helper/Contents/R
 /usr/bin/python3 -IB -m unittest discover -s tests -v
 xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift tests/ShortcutTests.swift -o "$out/shortcut-tests"
 "$out/shortcut-tests"
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift HyperKey.swift hyper/EventAccess.swift ui/HyperGuide.swift tests/HyperTests.swift -o "$out/hyper-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift HyperKey.swift hyper/HyperChord.swift hyper/CapsLock.swift hyper/EventAccess.swift ui/PermissionGuide.swift ui/HyperGuide.swift tests/HyperTests.swift -o "$out/hyper-tests"
 "$out/hyper-tests"
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Link.swift Settings.swift RecordingLock.swift agent/Runner.swift tests/RunnerTests.swift -o "$out/runner-tests"
-"$out/runner-tests"
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift HyperKey.swift ui/Recorder.swift tests/RecorderTests.swift -o "$out/recorder-tests"
+for suite in Runner HyperBinding; do
+    xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift HyperKey.swift Link.swift Settings.swift \
+        ListenerReport.swift RecordingLock.swift agent/HyperBinding.swift agent/Runner.swift "tests/${suite}Tests.swift" -o "$out/${suite}-tests"
+    "$out/${suite}-tests"
+done
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift HyperKey.swift hyper/HyperChord.swift ui/Recorder.swift tests/RecorderTests.swift -o "$out/recorder-tests"
 "$out/recorder-tests"
 
 xcrun swiftc -target "$target" -warnings-as-errors Owner.swift ui/Receipt.swift ui/Layout.swift Command.swift Shortcut.swift tests/InstallerCheckTests.swift -o "$out/installer-check-tests"
 "$out/installer-check-tests"
 xcrun swiftc -target "$target" -warnings-as-errors ui/Control.swift tests/ControlTests.swift -o "$out/control-tests"
 "$out/control-tests"
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/Control.swift ui/ListenerJobs.swift ui/Editor.swift ui/Recorder.swift tests/SetupTests.swift -o "$out/setup-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ui/Layout.swift ui/Receipt.swift ui/Control.swift ListenerReport.swift ui/ListenerJobs.swift ui/Editor.swift ui/Recorder.swift tests/SetupTests.swift -o "$out/setup-tests"
 "$out/setup-tests"
 
-xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift KeyboardStatus.swift Link.swift Settings.swift RecordingLock.swift agent/*.swift -o "$agent"
+xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift HyperKey.swift KeyboardStatus.swift Link.swift Settings.swift ListenerReport.swift RecordingLock.swift agent/*.swift -o "$agent"
 xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift Link.swift Keyboard.swift Owner.swift daemon/main.swift -o "$helper/Contents/MacOS/ChordRunnerHelper"
 xcrun swiftc -target "$target" -warnings-as-errors -O Shortcut.swift Owner.swift HyperKey.swift hyper/*.swift -o "$hyper/Contents/MacOS/ChordRunnerHyperKey"
-xcrun swiftc -target "$target" -parse-as-library HyperKey.swift -warnings-as-errors -O Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ui/*.swift -o "$app/Contents/MacOS/ChordRunner"
+xcrun swiftc -target "$target" -parse-as-library HyperKey.swift -warnings-as-errors -O Shortcut.swift Settings.swift RecordingLock.swift Command.swift KeyboardStatus.swift Owner.swift ListenerReport.swift ui/*.swift -o "$app/Contents/MacOS/ChordRunner"
 
 xcrun swift Icon.swift "$out/ChordRunner.iconset"
 iconutil -c icns "$out/ChordRunner.iconset" -o "$app/Contents/Resources/ChordRunner.icns"
@@ -73,6 +76,6 @@ for item in "$out/InstallerPolicy" "$helper" "$agent" "$hyper" "$app"; do
     codesign --verify --strict "$item"
 done
 /usr/bin/python3 -IB tests/verify_build.py
-xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift ui/Installer.swift ui/ListenerJobs.swift ui/Management.swift HyperKey.swift ui/HyperService.swift tests/ManagementTests.swift -o "$out/management-tests"
+xcrun swiftc -target "$target" -warnings-as-errors Shortcut.swift Settings.swift Command.swift KeyboardStatus.swift Owner.swift installer/PackagePolicy.swift ui/Layout.swift ui/Receipt.swift ui/RemovalPackage.swift ui/Installer.swift ListenerReport.swift ui/ListenerJobs.swift ui/Management.swift HyperKey.swift ui/HyperService.swift tests/ManagementTests.swift -o "$out/management-tests"
 "$out/management-tests" "$app"
 /usr/bin/python3 -IB installer/packages.py --check "$@"

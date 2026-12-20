@@ -20,7 +20,7 @@ final class Remapper {
     let key: HyperKey
     var tap: CFMachPort?
     var caps: CapsLock?
-    var paused = true
+    private var session = HyperSession.paused
     var locked = false
     var unavailable = false
     private var checkingAccess = false
@@ -28,7 +28,7 @@ final class Remapper {
     init(_ key: HyperKey) { self.key = key }
 
     func active() -> Bool {
-        !unavailable && !locked && !IsSecureEventInputEnabled()
+        session.remaps && !unavailable && !locked && !IsSecureEventInputEnabled()
     }
 
     func start() throws {
@@ -37,9 +37,9 @@ final class Remapper {
         }
         var pendingSensor: CapsLock?
         if key == .caps {
-            let sensor = CapsLock(active: { [weak self] in self?.paused == false && self?.active() == true }, failed: { [weak self] in
+            let sensor = CapsLock(active: { [weak self] in self?.active() == true }, failed: { [weak self] in
                 self?.unavailable = true
-                report("Cannot restore Caps Lock. Check keyboard permissions and retry.")
+                report("Hyper Key paused because Caps Lock could not be verified. Turn Hyper Key off, check Caps Lock, then retry.")
             })
             try sensor.start()
             pendingSensor = sensor
@@ -47,9 +47,10 @@ final class Remapper {
         let events: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
         let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-            options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, context in
+            options: .defaultTap, eventsOfInterest: mask, callback: { proxy, type, event, context in
                 if let context {
-                    Unmanaged<Remapper>.fromOpaque(context).takeUnretainedValue().handle(type, event)
+                    let remapper = Unmanaged<Remapper>.fromOpaque(context).takeUnretainedValue()
+                    if remapper.forwarded(type, event, proxy: proxy) { return nil }
                 }
                 return Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
@@ -105,35 +106,30 @@ final class Remapper {
     func refresh(initial: Bool = false) {
         guard !unavailable else { return }
         checkForRevocation()
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        let onConsole = session?[kCGSessionOnConsoleKey] as? Bool == true
-        let screenLocked = session?["CGSSessionScreenIsLocked"] as? Bool == true
-        let suspend = !active() || !onConsole || screenLocked
-        if initial || suspend != paused {
-            paused = suspend
+        let next = HyperSession.current(lockNotified: locked)
+        if initial || session != next {
+            session = next
             caps?.reset()
-            report(paused ? "Paused during lock or Secure Input" : "Active: \(key.title)")
+            if !unavailable { report(next.status(for: key)) }
         }
     }
 
-    func handle(_ type: CGEventType, _ event: CGEvent) {
+    func forwarded(_ type: CGEventType, _ event: CGEvent, proxy: CGEventTapProxy) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             caps?.reset()
             if type == .tapDisabledByTimeout, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             else { unavailable = true; report("Keyboard filter stopped. Retry Hyper Key.") }
-            return
+            return false
         }
-        guard !paused, active() else { return }
+        guard active() else { return false }
         if type == .flagsChanged {
-            if event.getIntegerValueField(.keyboardEventKeycode) == kVK_CapsLock {
-                caps?.syncLock()
-            } else { caps?.chord() }
-            return
+            caps?.flagsChanged(event.getIntegerValueField(.keyboardEventKeycode))
+            return false
         }
         if type == .keyDown { caps?.chord() }
-        let flags = key.apply(to: event.flags, capsHeld: caps?.press.held == true,
-                              capsLocked: caps?.locked == true)
-        if flags != event.flags { event.flags = flags }
+        return key.forwardChord(event, capsHeld: caps?.state.press.held == true, capsLocked: caps?.state.locked == true) {
+            $0.tapPostEvent(proxy)
+        }
     }
 }
 

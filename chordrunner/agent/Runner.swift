@@ -2,6 +2,7 @@ import Foundation
 
 final class Runner: NSObject, Receiver {
     let settings: Settings
+    var hyper: HyperBinding?
     private var running: Process?
     private var last = -Double.infinity
 
@@ -15,8 +16,12 @@ final class Runner: NSObject, Receiver {
         self.report = report
     }
 
-    func trigger(at timestamp: UInt64) {
+    func trigger(at timestamp: UInt64) { launch(timestamp, requiresHyper: false) }
+    func triggerHyper(at timestamp: UInt64) { launch(timestamp, requiresHyper: true) }
+
+    private func launch(_ timestamp: UInt64, requiresHyper: Bool) {
         DispatchQueue.main.async {
+            if requiresHyper && self.hyper?.permits(timestamp) != true { return }
             let now = ProcessInfo.processInfo.systemUptime
             guard getuid() != 0, geteuid() != 0, self.running == nil, now - self.last > 1 else { return }
             let permit: FileHandle
