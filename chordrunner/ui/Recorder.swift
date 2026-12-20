@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import IOKit.hidsystem
 
 // NSEvent key codes are physical positions. Map them to the same ANSI
 // positions as the USB detector, regardless of the active input source.
@@ -16,9 +17,23 @@ enum Recorder {
         (.control, "ctrl", "⌃"), (.option, "opt", "⌥"), (.shift, "shift", "⇧"), (.command, "cmd", "⌘")
     ]
 
+    // Hyper Key adds all four generic flags, but leaves the left/right
+    // device bits intact. The USB listener matches only the physical keys.
+    private static func physicalModifiers(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        guard flags.contains([.control, .option, .command, .shift]) else { return flags }
+        var result: NSEvent.ModifierFlags = []
+        func held(_ sides: Int32) -> Bool { flags.rawValue & UInt(sides) != 0 }
+        if held(NX_DEVICELCTLKEYMASK | NX_DEVICERCTLKEYMASK) { result.insert(.control) }
+        if held(NX_DEVICELALTKEYMASK | NX_DEVICERALTKEYMASK) { result.insert(.option) }
+        if held(NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK) { result.insert(.shift) }
+        if held(NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK) { result.insert(.command) }
+        return result
+    }
+
     static func chord(_ code: Int, _ flags: NSEvent.ModifierFlags) -> String? {
         guard let index = keys.firstIndex(of: code), !flags.contains(.function) else { return nil }
-        let parts = modifiers.compactMap { flags.contains($0.0) ? $0.1 : nil }
+        let physical = physicalModifiers(flags)
+        let parts = modifiers.compactMap { physical.contains($0.0) ? $0.1 : nil }
         let result = (parts + [String(Array("abcdefghijklmnopqrstuvwxyz1234567890")[index])]).joined(separator: "+")
         return Shortcut(result) == nil ? nil : result
     }

@@ -61,14 +61,21 @@ struct PackagePolicy {
     }
 
     // Keep permission cleanup outside the app's service confirmation process.
-    func resetInputMonitoring(command: Command) throws {
-        let (code, _) = try command.run(loginCommand + ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
-        guard code == 0 else { throw Failure("Input Monitoring reset failed (\(Command.reason(code))).") }
+    func resetPermissions(command: Command) throws {
+        var errors = [String]()
+        for (service, bundle) in [("ListenEvent", Layout.helper), ("ListenEvent", Layout.hyper),
+                                  ("PostEvent", Layout.hyper), ("Accessibility", Layout.hyper)] {
+            do {
+                let (code, _) = try command.run(loginCommand + ["/usr/bin/tccutil", "reset", service, bundle])
+                if code != 0 { errors.append("\(service) for \(bundle) (\(Command.reason(code)))") }
+            } catch { errors.append(String(describing: error)) }
+        }
+        if !errors.isEmpty { throw Failure("Permission reset failed for " + errors.joined(separator: ", ")) }
     }
 
     func checkRemoval(owner: uid_t?, previous: Receipt?, existing: Receipt?, command: Command) throws {
         try checkRemovalIdentity(owner: owner, previous: previous, existing: existing)
-        for job in ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)"] {
+        for job in ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)", "gui/\(uid)/\(Layout.hyper)"] {
             if try command.job(job) != nil {
                 throw Failure("ChordRunner services are still running. Quit ChordRunner and retry removal.")
             }

@@ -40,7 +40,7 @@ private final class Uninstaller: ObservableObject {
         prompt.informativeText = """
         ChordRunner will quit and open the removal package. In macOS Installer, click “Install” to uninstall ChordRunner.
 
-        This stops the shortcut, removes the app and requests a reset of the helper’s Input Monitoring permission.
+        This stops the shortcut and Hyper Key, removes the app and requests a reset of their keyboard permissions.
 
         Your saved settings and script will be kept. Unsaved edits will be lost.
         """

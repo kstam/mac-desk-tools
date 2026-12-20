@@ -15,6 +15,7 @@ enum ManagementTests {
         try source.verify(Command())
         try testPackagePolicy(source)
         try testRemovalPackage(root, receipt: Receipt.forBundle(source))
+        try testHyper(root, source)
         try testLifecycle(root)
         try testLaunchRepair(root)
         try testRegistrationRefresh(root)
@@ -57,17 +58,18 @@ enum ManagementTests {
             rejects("identity") { try install(uid, different, different) }
             rejects("different contents") { try install(uid, changed, changed) }
             rejects("older") { try old.checkUpgrade(from: value) }
-            func removal(_ agent: Int32, _ helper: Int32) throws {
-                var jobs = ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)"]
+            func removal(_ agent: Int32, _ helper: Int32, _ hyper: Int32 = 113) throws {
+                var jobs = ["gui/\(uid)/\(Layout.agent)", "system/\(Layout.helper)", "gui/\(uid)/\(Layout.hyper)"]
                 let command = Command { args in
                     let job = jobs.removeFirst()
                     precondition(args == ["/bin/launchctl", "print", job])
-                    return (jobs.isEmpty ? helper : agent, "")
+                    return ([hyper, helper, agent][jobs.count], "")
                 }
                 try policy.checkRemoval(owner: uid, previous: value, existing: value, command: command)
                 precondition(jobs.isEmpty)
             }
             try removal(113, 113)
+            rejects("still running") { try removal(113, 113, 0) }
             rejects("still running") { try removal(0, 113) }
             rejects("still running") { try removal(113, 0) }
             rejects("Cannot confirm") { try removal(1, 113) }
@@ -99,8 +101,11 @@ enum ManagementTests {
                 rejects("signal 9") { try prepare((9, ""), confirm: (-SIGKILL, "")) }
             }
             func reset(_ code: Int32) throws {
-                try policy.resetInputMonitoring(command: Command { args in
-                    precondition(args == prefix + ["/usr/bin/tccutil", "reset", "ListenEvent", Layout.helper])
+                var expected = [["ListenEvent", Layout.helper], ["ListenEvent", Layout.hyper],
+                                ["PostEvent", Layout.hyper], ["Accessibility", Layout.hyper]]
+                defer { precondition(expected.isEmpty) }
+                try policy.resetPermissions(command: Command { args in
+                    precondition(args == prefix + ["/usr/bin/tccutil", "reset"] + expected.removeFirst())
                     return (code, "")
                 })
             }
@@ -176,6 +181,9 @@ enum ManagementTests {
         control.pause = {}
         control.command = Command { _ in (0, "") }
         rejects("could not report") { _ = try control.inputAccess(request: false) }
+        rejects { _ = try control.hyperCommand(["request-post-event"]) }
+        control.command = Command { _ in fatalError("Malformed permission request") }
+        rejects { _ = try control.hyperCommand(["request-input", "unexpected"]) }
     }
 
     static func testActivation(_ folder: URL) throws {
@@ -214,6 +222,100 @@ enum ManagementTests {
         precondition(registered == ["helper", "agent"])
     }
 
+    static func testHyper(_ folder: URL, _ source: Layout) throws {
+        let dir = folder.appendingPathComponent("hyper")
+        let config = dir.appendingPathComponent("hyper.json")
+        let report = dir.appendingPathComponent("hyper-status")
+        var control = Management(folder: dir, installed: source)
+        let env = try source.plist(Layout.hyperJob)["EnvironmentVariables"] as! [String: String]
+        let expected = env["CHORDRUNNER_SERVICE_CDHASH"]!
+        var hash = expected
+        var replacement: String?
+        var state = "unregistered"
+        var approvalOnRegister = false
+        var pid: Int?
+        var changes = [String]()
+        control.pause = {}
+        control.command = Command { args in
+            if args[1] == "print" {
+                precondition(args.last == "gui/\(getuid())/\(Layout.hyper)")
+                guard let pid else { return (113, "") }
+                defer { if let replacement { hash = replacement } }
+                return (0, "job\n\t\tCHORDRUNNER_SERVICE_CDHASH => \(hash)\n\tpid = \(pid)\n}")
+            }
+            precondition(args[1] == "--service" && args[2] == "hyper")
+            if args[3] != "status" {
+                changes.append(args[3])
+                state = args[3] == "register" ? (approvalOnRegister ? "approval" : "enabled") : "unregistered"
+                pid = state == "enabled" ? 123 : nil
+            }
+            return (0, state)
+        }
+        func result(_ args: String...) throws -> String { try control.hyperCommand(args) }
+        let initial = try result("status")
+        precondition(initial == "Off" && changes.isEmpty)
+        rejects { _ = try result("on", "f1") }
+        precondition(changes.isEmpty)
+        _ = try result("on", "right-command")
+        precondition(changes == ["register"])
+        try "456\nActive: stale\n".write(to: report, atomically: true, encoding: .utf8)
+        let stale = try result("status")
+        precondition(stale.hasPrefix("Waiting"))
+        try "123\nActive: Right Command\n".write(to: report, atomically: true, encoding: .utf8)
+        let valid = try result("status")
+        precondition(valid == "Active: Right Command" && changes.count == 1)
+        hash = String(repeating: "0", count: 40)
+        let oldJob = try result("status")
+        precondition(oldJob.contains("older Hyper Key job") && changes == ["register"])
+        let before = try Data(contentsOf: config)
+        func upgrade(_ expectedResult: String) throws {
+            let actual = try result("upgrade")
+            precondition(actual == expectedResult)
+        }
+        replacement = expected
+        try upgrade("unchanged") // The job changed while being checked.
+        replacement = nil
+        try upgrade("unchanged")
+        hash = "not-a-cdhash"
+        try upgrade("unchanged")
+        hash = String(repeating: "0", count: 40)
+        state = "approval"
+        try upgrade("unchanged")
+        rejects("Login Items") { _ = try result("on", "caps-lock") }
+        rejects("still stopping") { try control.stopHyper(confirmOnly: true) }
+        precondition(changes.count == 1)
+        state = "enabled"
+        try upgrade("updated")
+        precondition(changes == ["register", "unregister", "register"])
+        let after = try Data(contentsOf: config)
+        precondition(before == after && !HyperAccess.consume(dir))
+        hash = expected
+        try upgrade("unchanged")
+        changes.removeAll()
+        _ = try result("on", "caps-lock")
+        precondition(HyperAccess.consume(dir))
+        let capsSettings = try Data(contentsOf: config)
+        for status in [HyperPermission.postEvent.waiting, HyperPermission.input.waiting, "Active: Caps Lock"] {
+            try "123\n\(status)\n".write(to: report, atomically: true, encoding: .utf8)
+            let current = try result("status")
+            precondition(current == status && !HyperAccess.consume(dir))
+        }
+        let unchanged = try Data(contentsOf: config)
+        precondition(unchanged == capsSettings)
+        _ = try result("off")
+        let final = try HyperSettings.read(config)
+        try upgrade("unchanged")
+        precondition(changes == ["unregister", "register", "unregister"])
+        precondition(!HyperAccess.consume(dir))
+        precondition(!final.enabled && final.key == .caps)
+        approvalOnRegister = true
+        rejects("return to Hyper Key") { _ = try result("on", "caps-lock") }
+        precondition(!HyperAccess.consume(dir))
+        let pending = try result("status")
+        precondition(pending.contains("Login Items") && !pending.contains("Save"))
+        precondition(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path))
+    }
+
     static func testLifecycle(_ folder: URL) throws {
         var calls = [[String]]()
         var states = ["helper": "enabled", "agent": "enabled"]
@@ -231,6 +333,7 @@ enum ManagementTests {
             calls.append(args)
             if args[1] == "kickstart" { agentPID += 1 }
             if args[0] == "/usr/bin/tccutil" { return (resetCode, "") }
+            if args[1] == "--service" && args[2] == "hyper" { return (0, "unregistered") }
             if args[1] == "--service" { return (0, states[args[2]]!) }
             if args[1] == "print" {
                 if !loaded { return (missing, "") }
@@ -648,6 +751,18 @@ enum ManagementTests {
         rejects { try target.checkFiles(installed: false) }
         try fm.removeItem(at: jobURL)
         try edit([:])
+        // Previous installations have only the script services. The same
+        // layout must fail validation with the new build number.
+        try fm.removeItem(at: copy.appendingPathComponent(Layout.hyperJob))
+        rejects { try target.checkFiles(installed: false) }
+        try fm.removeItem(at: copy.appendingPathComponent(Layout.hyperApp))
+        rejects("Hyper Key") { try target.verifyJobs() }
+        var info = try target.plist("Contents/Info.plist")
+        info["CFBundleVersion"] = "18"
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: copy.appendingPathComponent("Contents/Info.plist"))
+        try target.checkFiles(installed: false)
+        try target.verifyJobs()
         let helper = copy.appendingPathComponent(Layout.app)
         let moved = folder.appendingPathComponent("moved")
         try fm.moveItem(at: helper, to: moved)

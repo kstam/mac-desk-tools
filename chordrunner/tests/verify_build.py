@@ -23,7 +23,9 @@ def check_bundle(bundle, identifier):
 
 control = check_bundle(window, "local.chordrunner.settings")
 detector = check_bundle(helper, "local.chordrunner.helper")
-for binary in (control, agent, detector):
+hyper = contents / "Helpers/ChordRunnerHyperKey.app"
+remapper = check_bundle(hyper, "local.chordrunner.hyper")
+for binary in (control, agent, detector, remapper):
     build = subprocess.check_output(["xcrun", "vtool", "-show-build", binary], text=True)
     assert "minos 14.0\n" in build, build
 
@@ -42,7 +44,9 @@ assert daemon["MachServices"] == {"local.chordrunner.helper": True}
 assert "ProgramArguments" not in daemon
 assert login["KeepAlive"] is True
 sealed = plistlib.loads((contents / "_CodeSignature/CodeResources").read_bytes())["files2"]
-for definition, service in ((daemon, helper), (login, agent)):
+hyper_job = plistlib.loads((contents / "Library/LaunchAgents/local.chordrunner.hyper.plist").read_bytes())
+assert hyper_job["KeepAlive"] and hyper_job["LimitLoadToSessionType"] == "Aqua"
+for definition, service in ((daemon, helper), (login, agent), (hyper_job, hyper)):
     digest = sealed[str(service.relative_to(contents))]["cdhash"]
     assert len(digest) == 20
     assert definition["EnvironmentVariables"] == {"CHORDRUNNER_SERVICE_CDHASH": digest.hex()}

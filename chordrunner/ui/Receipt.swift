@@ -46,6 +46,12 @@ struct Receipt: Equatable {
             identities.update(data: Data(SHA256.hash(data: data as Data)))
             content.update(data: Data(SHA256.hash(data: try Data(contentsOf: url))))
         }
+        // Preserve the three-executable upgrade identity. The signed outer
+        // bundle seals the new agent. Pin its exact bytes in the payload too.
+        if build >= 19 {
+            let url = URL(fileURLWithPath: app.path(Layout.hyperBinary))
+            content.update(data: Data(SHA256.hash(data: try Data(contentsOf: url))))
+        }
         return Receipt(build: build, signer: identities.finalize().map { String(format: "%02x", $0) }.joined(),
                        payload: content.finalize().map { String(format: "%02x", $0) }.joined())
     }

@@ -31,7 +31,7 @@ def require(condition, message):
 
 def verify_signers():
     team = None
-    for item in (APP, APP / "Contents/Helpers/ChordRunnerHelper.app",
+    for item in (APP, APP / "Contents/Helpers/ChordRunnerHyperKey.app", APP / "Contents/Helpers/ChordRunnerHelper.app",
                  APP / "Contents/Helpers/ChordRunnerAgent", POLICY):
         lines = output("/usr/bin/codesign", "-dvv", item).splitlines()
         require(any(line.startswith("Authority=Developer ID Application:") for line in lines),

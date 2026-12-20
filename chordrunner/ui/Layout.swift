@@ -4,6 +4,10 @@ import Security
 struct Layout {
     static let installed = Layout(root: "/Applications/ChordRunner.app")
     static let helper = "local.chordrunner.helper"
+    static let hyper = "local.chordrunner.hyper"
+    static let hyperApp = "Contents/Helpers/ChordRunnerHyperKey.app"
+    static let hyperBinary = "\(hyperApp)/Contents/MacOS/ChordRunnerHyperKey"
+    static let hyperJob = "Contents/Library/LaunchAgents/\(hyper).plist"
     static let agent = "local.chordrunner.login-agent"
     static let control = "Contents/MacOS/ChordRunner"
     static let runner = "Contents/Helpers/ChordRunnerAgent"
@@ -12,11 +16,15 @@ struct Layout {
     static let daemonJob = "Contents/Library/LaunchDaemons/\(helper).plist"
     static let agentJob = "Contents/Library/LaunchAgents/\(agent).plist"
     static let executables = [control, runner, detector, "Contents/Resources/chordrunner"]
-    static let files = executables + [daemonJob, agentJob] + ["", "\(app)/"].flatMap { prefix in
+    // The installer must still verify existing, pre-Hyper Key receipts.
+    static let legacyFiles = executables + [daemonJob, agentJob] + ["", "\(app)/"].flatMap { prefix in
         ["Info.plist", "_CodeSignature/CodeResources", "Resources/ChordRunner.icns"]
             .map { prefix + "Contents/" + $0 }
     }
-    static let directories: [String] = {
+    static let files = legacyFiles + [hyperBinary, hyperJob, "\(hyperApp)/Contents/Info.plist",
+        "\(hyperApp)/Contents/_CodeSignature/CodeResources", "\(hyperApp)/Contents/Resources/ChordRunner.icns"]
+    static let directories = directories(for: files)
+    static func directories(for files: [String]) -> [String] {
         var result = Set<String>()
         for file in files {
             var path = file as NSString
@@ -26,7 +34,7 @@ struct Layout {
             }
         }
         return result.sorted()
-    }()
+    }
 
     let root: String
     func path(_ name: String) -> String { root + "/" + name }
@@ -43,10 +51,12 @@ struct Layout {
     }
 
     func checkFiles(installed: Bool) throws {
-        let expected = Set(Self.files + Self.directories)
-        for name in [""] + Self.directories + Self.files {
+        let files = Layout(root: path(Self.hyperJob)).exists ? Self.files : Self.legacyFiles
+        let directories = Self.directories(for: files)
+        let expected = Set(files + directories)
+        for name in [""] + directories + files {
             let file = name.isEmpty ? root : path(name)
-            let directory = name.isEmpty || Self.directories.contains(name)
+            let directory = name.isEmpty || directories.contains(name)
             var info = stat()
             guard lstat(file, &info) == 0, info.st_mode & S_IFMT == (directory ? S_IFDIR : S_IFREG),
                   !installed || (info.st_uid == 0 && info.st_mode & 0o022 == 0) else {
@@ -87,6 +97,19 @@ struct Layout {
 
     func verifyJobs() throws {
         let info = try plist("Contents/Info.plist")
+        guard let version = info["CFBundleVersion"] as? String, let build = Int(version),
+              (build >= 19) == Layout(root: path(Self.hyperJob)).exists else {
+            throw Failure("Unexpected Hyper Key service layout.")
+        }
+        if build >= 19 {
+            let hyper = try plist(Self.hyperJob)
+            guard hyper["Label"] as? String == Self.hyper,
+                  hyper["BundleProgram"] as? String == Self.hyperBinary,
+                  hyper["LimitLoadToSessionType"] as? String == "Aqua",
+                  hyper["Program"] == nil, hyper["ProgramArguments"] == nil else {
+                throw Failure("Unexpected Hyper Key service definition.")
+            }
+        }
         let daemon = try plist(Self.daemonJob)
         let login = try plist(Self.agentJob)
         guard info["CFBundleIdentifier"] as? String == "local.chordrunner.settings",

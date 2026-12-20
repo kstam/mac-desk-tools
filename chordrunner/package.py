@@ -18,7 +18,15 @@ def cdhash(executable):
 def jobs(app):
     helper = "local.chordrunner.helper"
     agent = "local.chordrunner.login-agent"
+    hyper = "local.chordrunner.hyper"
     definitions = {
+        f"LaunchAgents/{hyper}.plist": {
+            "Label": hyper,
+            "BundleProgram": "Contents/Helpers/ChordRunnerHyperKey.app/Contents/MacOS/ChordRunnerHyperKey",
+            "KeepAlive": True,
+            "ThrottleInterval": 10,
+            "LimitLoadToSessionType": "Aqua",
+        },
         f"LaunchDaemons/{helper}.plist": {
             "Label": helper,
             "BundleProgram": "Contents/Helpers/ChordRunnerHelper.app/Contents/MacOS/ChordRunnerHelper",

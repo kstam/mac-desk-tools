@@ -121,6 +121,7 @@ extension Management {
         // Never repeat unregister or clear state while a job might still exist.
         if confirmOnly { try waitForRemoval() }
         else { try stopServices() }
+        try stopHyper(confirmOnly: confirmOnly)
         try clearStatus()
         if unlink(activation.path) != 0 && errno != ENOENT { throw Failure("Cannot clear setup status.") }
         return RemovalPackage.stopped

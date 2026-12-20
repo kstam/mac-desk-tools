@@ -19,6 +19,7 @@ enum Main {
         guard getuid() >= 501, geteuid() == getuid(), args.count == 4 else { exit(64) }
         let service: SMAppService
         switch args[2] {
+        case "hyper": service = .agent(plistName: "\(Layout.hyper).plist")
         case "agent": service = .agent(plistName: "local.chordrunner.login-agent.plist")
         case "helper": service = .daemon(plistName: "local.chordrunner.helper.plist")
         default: exit(64)

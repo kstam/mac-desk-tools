@@ -94,9 +94,9 @@ func run() throws {
         }
         try verifyRemoval()
         do {
-            try policy.resetInputMonitoring(command: command)
+            try policy.resetPermissions(command: command)
         } catch {
-            fputs("ChordRunner: \(error) Remove ChordRunnerHelper from Input Monitoring in System Settings.\n", stderr)
+            fputs("ChordRunner: \(error) Check ChordRunnerHelper and ChordRunnerHyperKey in Privacy & Security.\n", stderr)
         }
         // Do not delete anything if the session, bundle, records or jobs changed.
         try verifyRemoval()

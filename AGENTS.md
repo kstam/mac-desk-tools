@@ -19,7 +19,8 @@ Keep the Rust CLI, WD25 Awake, ChordRunner and setup scripts independently usabl
 
 ## ChordRunner
 
-- **Settings** — Expose only the [shortcut and absolute executable path](chordrunner/Settings.swift) in both UI and CLI. Saving never runs the script. Suppress repeats, overlapping runs and delayed matches from recording.
+- **Script settings** — Expose only the [shortcut and absolute executable path](chordrunner/Settings.swift) in both UI and CLI. Saving never runs the script. Suppress repeats, overlapping runs and delayed matches from recording.
+- **Hyper Key** — Keep the [optional remapper](chordrunner/README.md#hyper-key) off by default. Keep settings, permissions and service lifecycle separate from the script feature. Remap only in the active, unlocked user session outside Secure Input.
 - **Listener** — Keep status read-only. Require both jobs running and a `Listening` report from the current agent PID. For [launch failures](chordrunner/README.md#if-macos-cannot-launch-a-service), wait for launchd to retry the same stale job. Allow one automatic refresh per failing service only when both are enabled. Stop the agent before the helper, confirm both gone in launchd and ServiceManagement, then register the helper first. Preserve drafts and permissions.
 - **Packaging** — Increase `CFBundleVersion` for changed executables. Sign services, [generate launch definitions](chordrunner/package.py) from their CDHashes, then sign the app. Keep signature, owner and receipt enforcement in macOS Installer.
 - **Local install or upgrade** — Follow the [installer runbook](chordrunner/LOCAL_INSTALLER.md). Resolve the saved identity before creating a key, even in a fresh checkout. Read preflight even on exit zero. Stop on security blocks or inconsistent records.

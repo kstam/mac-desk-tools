@@ -24,6 +24,7 @@ class SourceTests(unittest.TestCase):
     @patch("pathlib.Path.is_file", return_value=True)
     def test_build_only_for_install_or_update(self, exists, run, execute):
         for args in (["install"], ["update"], ["status"], ["uninstall"],
+                     ["hyper-key", "status"], ["hyper-key", "off"], ["hyper-key", "on", "left-option"],
                      ["configure", "ctrl+cmd+j", "/usr/bin/true"]):
             with self.subTest(args=args), patch("sys.argv", ["chordrunner", *args]):
                 run.reset_mock()

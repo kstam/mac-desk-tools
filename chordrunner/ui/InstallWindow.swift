@@ -35,9 +35,45 @@ struct LaunchWindow: View {
     @Environment(\.scenePhase) private var scenePhase
     private let installed = Bundle.main.bundleURL.path == Layout.installed.root
 
+    @StateObject private var editor = Editor()
+    @State private var showHyper = false
+    @State private var savingHyper = false
+    @State private var hyperUpgrade: String?
+
     var body: some View {
+        VStack(spacing: 0) {
+            if installed {
+                Picker("Feature", selection: $showHyper) {
+                    Text("Script Shortcut").tag(false)
+                    Text("Hyper Key").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 320).padding(.top, 16)
+                .disabled(editor.busy || editor.recording || savingHyper || model.phase == .updating)
+            }
+            if showHyper {
+                HyperPanel(upgrade: $hyperUpgrade, busy: $savingHyper)
+            } else {
+                scriptSetup
+            }
+        }
+        .task {
+            guard installed else { return }
+            if (try? HyperSettings.read(Settings.folder.appendingPathComponent("hyper.json")))?.enabled == true {
+                savingHyper = true
+                let (ok, reply) = await Control.run(["hyper-key", "upgrade"])
+                savingHyper = false
+                if !ok || reply == "updated" {
+                    hyperUpgrade = reply
+                    showHyper = true
+                }
+            }
+            await model.prepare()
+        }
+    }
+
+    @ViewBuilder private var scriptSetup: some View {
         if model.phase == .ready {
-            SettingsWindow()
+            SettingsWindow(model: editor)
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
@@ -84,7 +120,6 @@ struct LaunchWindow: View {
             }
             .padding(22).frame(width: 460)
             .focusedSceneValue(\.canUninstall, model.phase == .install || model.phase == .attention)
-            .task { if installed { await model.prepare() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && model.phase == .attention && model.message.contains("Login Items") {
                     Task { await model.prepare() }

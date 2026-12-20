@@ -18,6 +18,9 @@ struct Management {
     func enable(_ kind: String) throws {
         let state = try service(kind, "register")
         if state == "approval" {
+            if kind == "hyper" {
+                throw Failure("Allow ChordRunner in Login Items & Extensions, then return to Hyper Key.")
+            }
             throw Failure("Allow ChordRunner in System Settings → General → Login Items & Extensions. Then open ChordRunner in Applications and click Save.")
         }
         guard state == "enabled" else { throw Failure("ChordRunner \(kind) is \(state).") }
@@ -170,7 +173,7 @@ struct Management {
 
     func handle(_ args: [String]) throws -> String {
         guard uid >= 501, geteuid() == uid else { throw Failure("Run as your normal login user.") }
-        if args == ["--help"] { return "chordrunner status | configure SHORTCUT SCRIPT | repair | uninstall" }
+        if args == ["--help"] { return "chordrunner status | configure SHORTCUT SCRIPT | repair | uninstall | hyper-key [status|off|on KEY]" }
         let source = Layout(root: Bundle.main.bundleURL.path)
         if args == ["verify"] {
             try source.verify(command)
@@ -181,6 +184,7 @@ struct Management {
             return try prepare(allowSetup: args == ["setup"])
         }
         let receipt = try installed.verifyApproved(command, owner: uid)
+        if args.first == "hyper-key" { return try hyperCommand(Array(args.dropFirst())) }
         if args == ["status"] { return try status() }
         if args == ["repair"] { return try repair() }
         if args == ["check-input"] || args == ["request-input"] {
