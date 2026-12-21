@@ -27,10 +27,22 @@ enum HyperBindingTests {
         let binding = HyperBinding(folder: dir, running: { $0 == 42 && running },
                                    session: { session })
         let before = mach_absolute_time()
-        let settings = Settings(shortcut: "ctrl+opt+shift+cmd+k", script: "/usr/bin/true")
+        let settings = Settings(shortcut: "ctrl+opt+shift+cmd+k", script: "/usr/bin/true",
+                                approvedFingerprint: try ScriptTrust.fingerprint("/usr/bin/true"))
+        let file = dir.appendingPathComponent("config.json")
+        try settings.save(file)
+        let monitor = SessionMonitor(read: { session })
+        let lock = dir.appendingPathComponent("lock")
+        var denials = 0
+        let ordinary = Runner(Settings(shortcut: settings.shortcut, script: settings.script),
+                              lockFile: lock, monitor: monitor) { message in
+            precondition(message.contains("blocked while locked"))
+            denials += 1
+        }
+        ordinary.hyper = binding
         var step = 0
         var exits = 0
-        let runner = Runner(settings, lockFile: dir.appendingPathComponent("lock")) { message in
+        let runner = Runner(settings, lockFile: lock, monitor: monitor) { message in
             precondition(message == "Listening. Last script exit 0")
             exits += 1
             if exits == 1 {
@@ -39,12 +51,13 @@ enum HyperBindingTests {
                 // Respect the real runner’s one-second suppression window.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
                     session = .locked
+                    monitor.transition(.lock)
                     precondition(!binding.permits(mach_absolute_time())) // stale active report
                     try! status("Paused while locked: Caps Lock ⇪")
                 }
                 return
             }
-            precondition(exits == 2 && step == 8 && session == .locked)
+            precondition(exits == 2 && step == 8 && session == .locked && denials == 1)
             print("Locked Hyper + K ran /usr/bin/true, exit 0")
             try? FileManager.default.removeItem(at: dir)
             print("Hyper source changes, Secure Input and stale session checks passed")
@@ -112,6 +125,7 @@ enum HyperBindingTests {
                 precondition(!binding.permits(now))
                 session = .locked
                 precondition(binding.permits(now))
+                ordinary.triggerHyper(at: mach_absolute_time())
                 pressHyperK()
             default: fatalError("Unexpected source change")
             }

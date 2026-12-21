@@ -58,13 +58,13 @@ Connect the USB Magic Keyboard to the Mac you’re setting up. Check that ChordR
 
 For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) and continue to step 4.
 
-ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. **Anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates).
+ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. If you allow locked access, **anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates).
 
 If building from this checkout, follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md) separately on each Mac. Keep each local package pair on the Mac that built it. If you already have a signed release DMG, follow the [disk image instructions](chordrunner/README.md#from-a-disk-image). Return to the repository root before continuing below.
 
 Follow the [permission prompts](chordrunner/README.md#permissions) for background activity and Input Monitoring. Record **⌃⌥⌘J** or another unused shortcut. Click **Use Test Script** and [test the shortcut](chordrunner/README.md#test-the-shortcut) both unlocked and locked before binding it to the monitor switch.
 
-Once both Macs pass, open **ChordRunner** in Applications or use the command below on each Mac. Saving the shortcut leaves the current input unchanged.
+Once both Macs pass, select `~/.local/bin/switch-dell-input` in **ChordRunner** on each Mac. The test approval does not carry over. For locked switching, [review and approve the installed script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac, or review it and run the command below with `--allow-locked` appended. The plain command preserves any existing approval for the same path. Saving the shortcut leaves the current input unchanged.
 
 ```sh
 ./chordrunner/bin/chordrunner configure ctrl+opt+cmd+j "$HOME/.local/bin/switch-dell-input"

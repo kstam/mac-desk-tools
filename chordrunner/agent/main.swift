@@ -2,14 +2,21 @@ import Foundation
 
 guard getuid() != 0, geteuid() != 0 else { exit(1) }
 
-func report(_ text: String) {
-    try? Data("\(getpid())\n\(text)\n".utf8).write(to: Settings.folder.appendingPathComponent("status"), options: .atomic)
+func writeReport(_ text: String, binding: String? = nil) {
+    let header = String(getpid()) + (binding.map { " " + $0 } ?? "")
+    try? Data("\(header)\n\(text)\n".utf8).write(to: Settings.folder.appendingPathComponent("status"), options: .atomic)
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
 do {
-    if args.count == 3 && args[0] == "configure" {
-        try Settings(shortcut: args[1], script: args[2]).save(Settings.file)
+    if args.first == "configure" {
+        guard args.count >= 3 else { throw Failure("Expected \(Settings.usage)") }
+        let permission = try Settings.Permission(Array(args.dropFirst(3)), script: args[2])
+        // Serialize saves with recording and launch, including revocation.
+        // Reject a delayed match that predates this new binding.
+        let lock = try RecordingLock.begin()
+        try Settings.configure(args[1], args[2], permission, at: Settings.file)
+        try RecordingLock.finish(lock)
         exit(0)
     }
     // ServiceManagement can supply a relative argv[0]. Look up the running
@@ -22,11 +29,21 @@ do {
     let app = root.appendingPathComponent("ChordRunnerHelper.app")
     let peer = try requirement(for: app)
     if args == ["verify-peer"] { exit(0) }
-    guard args.isEmpty else { throw Failure("Expected no arguments or configure SHORTCUT SCRIPT") }
+    guard args.isEmpty else { throw Failure("Expected no arguments or \(Settings.usage)") }
     let settings = try Settings.read(Settings.file)
+    guard let build = ProcessInfo.processInfo.environment["CHORDRUNNER_SERVICE_CDHASH"] else {
+        throw Failure("Missing login agent build. Open ChordRunner in Applications.")
+    }
+    let binding = try ListenerReport.identity(settings, build: build)
+    let report = { (text: String) in writeReport(text, binding: binding) }
     let connection = NSXPCConnection(machServiceName: service, options: .privileged)
     connection.setCodeSigningRequirement(peer)
-    let runner = Runner(settings, report: report)
+    let monitor = SessionMonitor()
+    monitor.watch {}
+    // Quartz can lag workspace notifications. Establish the new cutoff
+    // even while idle, before the user's next press.
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in _ = monitor.current() }
+    let runner = Runner(settings, monitor: monitor, report: report)
     connection.exportedObject = runner
     connection.exportedInterface = NSXPCInterface(with: Receiver.self)
     connection.remoteObjectInterface = NSXPCInterface(with: Detector.self)
@@ -50,16 +67,19 @@ do {
                 let binding = HyperBinding(folder: Settings.folder, running: { pid in
                     var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
                     return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == binary.path
-                })
+                }, session: monitor.current)
                 runner.hyper = binding
                 binding.watch { detector.selectHyper($0, reply: $1) }
             }
             report("Listening")
         }
     }
-    withExtendedLifetime(connection) { dispatchMain() }
+    // Workspace and distributed session notifications need a main run loop.
+    let port = NSMachPort()
+    RunLoop.main.add(port, forMode: .default)
+    withExtendedLifetime(connection) { CFRunLoopRun() }
 } catch {
-    if args.isEmpty { report(String(describing: error)) }
+    if args.isEmpty { writeReport(String(describing: error)) }
     fputs("\(error)\n", stderr)
     exit(1)
 }

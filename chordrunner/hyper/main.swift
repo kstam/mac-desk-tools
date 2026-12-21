@@ -21,14 +21,18 @@ final class Remapper {
     var tap: CFMachPort?
     var caps: CapsLock?
     private var session = HyperSession.paused
-    var locked = false
+    private let monitor = SessionMonitor()
     var unavailable = false
     private var checkingAccess = false
 
     init(_ key: HyperKey) { self.key = key }
 
     func active() -> Bool {
-        session.remaps && !unavailable && !locked && !IsSecureEventInputEnabled()
+        guard session.remaps, !unavailable else { return false }
+        let live = monitor.current()
+        // Even a brief pause between polls must clear an unfinished press.
+        if !live.remaps { updateSession(live) }
+        return live.remaps
     }
 
     func start() throws {
@@ -65,18 +69,9 @@ final class Remapper {
         }
         tap = port
         caps = pendingSensor
-        let center = DistributedNotificationCenter.default()
-        for (name, state) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
-            center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                self?.locked = state
-                self?.refresh()
-            }
+        monitor.watch { [weak self] in
+            self?.refresh(initial: true)
         }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
-            object: nil, queue: .main) { [weak self] _ in
-                self?.caps?.reset()
-                self?.refresh()
-            }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
         refresh(initial: true)
     }
@@ -106,7 +101,10 @@ final class Remapper {
     func refresh(initial: Bool = false) {
         guard !unavailable else { return }
         checkForRevocation()
-        let next = HyperSession.current(lockNotified: locked)
+        updateSession(monitor.current(), initial: initial)
+    }
+
+    private func updateSession(_ next: HyperSession, initial: Bool = false) {
         if initial || session != next {
             session = next
             caps?.reset()

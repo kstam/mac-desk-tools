@@ -8,10 +8,12 @@ final class Runner: NSObject, Receiver {
 
     private let report: (String) -> Void
     private let lockFile: URL
+    private let monitor: SessionMonitor
 
-    init(_ settings: Settings, lockFile: URL = RecordingLock.file,
+    init(_ settings: Settings, lockFile: URL = RecordingLock.file, monitor: SessionMonitor,
          report: @escaping (String) -> Void) {
         self.lockFile = lockFile
+        self.monitor = monitor
         self.settings = settings
         self.report = report
     }
@@ -19,19 +21,35 @@ final class Runner: NSObject, Receiver {
     func trigger(at timestamp: UInt64) { launch(timestamp, requiresHyper: false) }
     func triggerHyper(at timestamp: UInt64) { launch(timestamp, requiresHyper: true) }
 
+    private func permits(_ timestamp: UInt64, requiresHyper: Bool) -> Bool {
+        let session = monitor.current()
+        guard session != .inactive, monitor.fresh(timestamp, hyper: requiresHyper) else { return false }
+        if session == .locked && settings.approvedFingerprint == nil {
+            report("Listening. Script blocked while locked. Unlock your Mac or review and allow this script in ChordRunner.")
+            return false
+        }
+        return !requiresHyper || (session != .paused && hyper?.permits(timestamp) == true)
+    }
+
     private func launch(_ timestamp: UInt64, requiresHyper: Bool) {
         DispatchQueue.main.async {
-            if requiresHyper && self.hyper?.permits(timestamp) != true { return }
             let now = ProcessInfo.processInfo.systemUptime
-            guard getuid() != 0, geteuid() != 0, self.running == nil, now - self.last > 1 else { return }
+            guard getuid() != 0, geteuid() == getuid(), self.running == nil, now - self.last > 1,
+                  self.permits(timestamp, requiresHyper: requiresHyper) else { return }
             let permit: FileHandle
             do {
                 guard let lock = try RecordingLock.permit(timestamp, at: self.lockFile) else { return }
                 permit = lock
             } catch { self.report(String(describing: error)); return }
             defer { try? permit.close() }
+            // Configure holds the exclusive lock while saving. A previous
+            // listener can outlive the save if a restart is slow or fails.
+            let file = self.lockFile.deletingLastPathComponent().appendingPathComponent("config.json")
+            guard (try? Settings.read(file)) == self.settings else {
+                self.report("Listening. Script blocked. Check the saved settings and save again to restart the listener.")
+                return
+            }
             let task = Process()
-            task.executableURL = URL(fileURLWithPath: self.settings.script)
             task.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
             task.standardInput = FileHandle.nullDevice
             task.standardOutput = FileHandle.nullDevice
@@ -42,11 +60,19 @@ final class Runner: NSObject, Receiver {
                     self.report("Listening. Last script exit \(process.terminationStatus)")
                 }
             }
+            let launch: ScriptLaunch
             do {
-                try task.run()
+                launch = try ScriptTrust.prepare(self.settings.script, approved: self.settings.approvedFingerprint)
+            } catch {
+                self.report("Listening. " + (self.settings.approvedFingerprint == nil ? "Script blocked. \(error)" : Settings.review))
+                return
+            }
+            guard self.permits(timestamp, requiresHyper: requiresHyper) else { return }
+            do {
+                try launch.start(task)
                 self.last = now
                 self.running = task
-            } catch { self.report("Listening. Failed to run script: \(error.localizedDescription)") }
+            } catch { self.report("Listening. Failed to run script: \(error)") }
         }
     }
 }

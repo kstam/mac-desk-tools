@@ -36,9 +36,9 @@ struct SettingsWindow: View {
                 }
                 Spacer()
                 HStack(spacing: 6) {
-                    Circle().fill(model.online ? Color.green : Color.orange).frame(width: 8, height: 8)
+                    Circle().fill(model.ready ? Color.green : Color.orange).frame(width: 8, height: 8)
                     Text(model.title).foregroundStyle(.secondary)
-                }.help(model.detail)
+                }.help(model.listenerHelp)
             }
             if model.needsAccess {
                 permissionStep
@@ -94,10 +94,22 @@ struct SettingsWindow: View {
             if model.inputDenied {
                 Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
             }
-            if let message = model.accessError ?? model.error {
+            if model.detail == ListenerReport.restart {
+                Text(model.detail).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = model.accessError {
+                Text(message).foregroundStyle(.red).textSelection(.enabled)
+            }
+            if let message = model.error {
                 Text(message).foregroundStyle(.red).textSelection(.enabled)
             }
             HStack {
+                if model.canDisableSavedAccess {
+                    Button("Disable Locked Access") { Task { await model.disableSavedAccess() } }
+                        .help("Turn off locked access for the saved script without granting Input Monitoring.")
+                } else if model.savedAccessOff {
+                    Text("Saved for unlocked use only.").foregroundStyle(.secondary)
+                }
                 Spacer()
                 if model.conflict { Button("Reload") { model.load(force: true) } }
                 Button("Quit") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -128,12 +140,12 @@ struct SettingsWindow: View {
                 }
                 .controlSize(.large)
                 .help("Click, then press the new shortcut")
-                .disabled(model.busy)
+                .disabled(model.busy || model.reviewing)
             }
             if model.recording {
                 Text("Press your shortcut. Esc cancels.").foregroundStyle(.tint)
             } else if Shortcut(model.chord)?.supportsHyper == true {
-                Text("Hold your enabled Hyper key and press the last key on the same USB Magic Keyboard. This also works when locked. The lock screen still receives the keys.")
+                Text("Hold your enabled Hyper key and press the last key on the same USB Magic Keyboard. The physical key (for example K) can reach the password field when locked.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 Text("Press a letter or digit with at least two modifiers, including Control (⌃) or Command (⌘). For example, ⌃⌥⌘J.")
@@ -146,7 +158,8 @@ struct SettingsWindow: View {
                     .textFieldStyle(.roundedBorder).focused($editingPath)
                     .help(model.path)
                 Button("Choose…") { choose() }
-            }.disabled(model.recording || model.busy)
+            }.disabled(model.recording || model.busy || model.reviewing)
+            if !model.path.isEmpty { lockedAccess }
         }
         .padding(16)
         .background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -164,7 +177,7 @@ struct SettingsWindow: View {
                 Button(model.path.isEmpty ? "Use Test Script" : "Start Fresh Test") { Task { await model.save(test: true) } }
                 Text("Saves /usr/bin/true for a harmless test and clears the last result.").font(.callout)
             }
-        } else if model.canSave && !model.launchFailed {
+        } else if model.canSave && !model.launchFailed && !model.needsRestart && !model.approvalBlocked {
             Text("Click **Save**, then look for **Listening**. Saving won’t run the script.")
                 .foregroundStyle(.secondary)
         }
@@ -178,16 +191,16 @@ struct SettingsWindow: View {
                     Text("Uses your saved settings. macOS may ask for approval again.").font(.callout)
                 }
             }
+        } else if model.approvalBlocked || model.needsRestart || model.detail == ListenerReport.restart {
+            Text(model.listenerHelp).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         } else if let message = model.testMessage {
             Text(message).textSelection(.enabled)
         } else if model.online && model.detail != "Listening" {
-            Text(model.detail).textSelection(.enabled)
+            Text(model.listenerHelp).textSelection(.enabled)
         } else if KeyboardStatus.isFailure(model.detail) {
             Text(model.detail).foregroundStyle(.red).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Text("Anyone at this keyboard can run the script while your Mac is locked.")
-            .foregroundStyle(.secondary).font(.callout)
         if let error = model.error, !model.needsLoginApproval {
             Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
@@ -202,6 +215,64 @@ struct SettingsWindow: View {
             Button("Save") { Task { await model.save() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canSave)
+        }
+    }
+
+    private var lockedAccess: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle("Allow while Mac is locked", isOn: Binding(
+                    get: { model.allowsLocked },
+                    set: { enabled in
+                        if enabled { Task { await model.requestReview() } }
+                        else { model.disallowLocked() }
+                    }
+                ))
+                Spacer()
+                if model.reviewing {
+                    ProgressView().controlSize(.small)
+                } else if model.allowsLocked {
+                    Button("Review Script…") { Task { await model.requestReview() } }
+                }
+            }
+            .disabled(!model.canReview)
+            if model.needsMigration {
+                Text("Your saved shortcut is set to unlocked use only. Turn this on to review and approve the script, then save. Or keep it off.")
+                Button("Keep Unlocked Only") { Task { await model.save(keepUnlocked: true) } }
+                    .disabled(!model.canReview)
+            } else if model.approvalBlocked || model.needsRestart || model.detail == ListenerReport.restart {
+                EmptyView()
+            } else if model.savedUnlockedOnly {
+                Text("Unlocked only. Turn this on to review the script for locked use.")
+            } else if model.allowsLocked {
+                Text("Anyone at this keyboard can run the script as you while your Mac is locked.")
+            } else {
+                Text("Save with this off to run the script only while unlocked.")
+            }
+        }
+        .font(.callout)
+        .sheet(item: $model.review) { snapshot in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Allow this version while locked?").font(.headline)
+                Text(verbatim: snapshot.path).textSelection(.enabled)
+                if let preview = snapshot.preview {
+                    ScrollView {
+                        Text(verbatim: preview).font(.system(.body, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    }.frame(height: 240).padding(8).background(.background)
+                } else {
+                    Text("System executable")
+                    Text(verbatim: snapshot.systemPath ?? snapshot.path).textSelection(.enabled)
+                }
+                Text(verbatim: snapshot.fingerprint).textSelection(.enabled).font(.caption.monospaced())
+                Text("Anyone at this keyboard can run this as you while locked. Check the commands and any files they load. Only this executable is checked for changes.")
+                Text("Click Save in the main window to apply your choice.").foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { model.review = nil }.keyboardShortcut(.cancelAction)
+                    Button("Allow This Version") { model.approve(snapshot) }
+                }
+            }.padding(20).frame(width: 490)
         }
     }
 

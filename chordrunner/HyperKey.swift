@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
 import IOKit.hidsystem
@@ -6,19 +6,22 @@ import IOKit.hidsystem
 // Only .active may modify events. At the lock screen the USB helper can
 // still recognize the saved physical script shortcut, even with secure input.
 enum HyperSession {
-    case active, locked, paused
+    case active, locked, paused, inactive
 
     init(onConsole: Bool, locked: Bool, secureInput: Bool) {
-        if !onConsole { self = .paused }
+        if !onConsole { self = .inactive }
         else if locked { self = .locked }
         else { self = secureInput ? .paused : .active }
     }
 
-    static func current(lockNotified: Bool = false) -> Self {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return Self(onConsole: session?[kCGSessionOnConsoleKey] as? Bool == true,
-                    locked: lockNotified || session?["CGSSessionScreenIsLocked"] as? Bool == true,
-                    secureInput: IsSecureEventInputEnabled())
+    static func current() -> Self {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionUserIDKey] as? uid_t == getuid(),
+              session[kCGSessionOnConsoleKey] as? Bool == true else { return .inactive }
+        // The lock key can be absent in an unlocked session.
+        let lock = session["CGSSessionScreenIsLocked"]
+        guard lock == nil || lock is Bool else { return .inactive }
+        return Self(onConsole: true, locked: lock as? Bool == true, secureInput: IsSecureEventInputEnabled())
     }
 
     var remaps: Bool { self == .active }
@@ -27,8 +30,121 @@ enum HyperSession {
         switch self {
         case .active: return "Active: \(key.title)"
         case .locked: return "Paused while locked: \(key.title)"
-        case .paused: return "Paused during Secure Input or while this session is inactive"
+        case .paused: return "Paused during Secure Input"
+        case .inactive: return "Paused while this session is inactive"
         }
+    }
+}
+
+// Main run loop only. Notifications close the gate even if Quartz has
+// not caught up yet. An unlock or activation alone cannot grant access.
+final class SessionMonitor: NSObject {
+    enum Transition { case lock, unlock, resign, activate, sleep, wake }
+
+    private let read: () -> HyperSession
+    private let clock: () -> UInt64
+    private var expectedLock: Bool?
+    private var disagreement: (state: HyperSession, first: UInt64, last: UInt64)?
+    private var away = false
+    private var sleeping = false
+    private var previous: HyperSession?
+    private(set) var since: UInt64
+    private var hyperSince: UInt64 = 0
+    static let second: UInt64 = {
+        var time = mach_timebase_info_data_t()
+        guard mach_timebase_info(&time) == KERN_SUCCESS, time.numer > 0 else { return 0 }
+        return 1_000_000_000 * UInt64(time.denom) / UInt64(time.numer)
+    }()
+    private var changed: (() -> Void)?
+
+    init(clock: @escaping () -> UInt64 = mach_absolute_time, read: @escaping () -> HyperSession = HyperSession.current) {
+        self.clock = clock
+        since = clock()
+        self.read = read
+    }
+
+    // A delayed notification can outlive its matching transition. Require
+    // consistent on-console observations across two one-second poll intervals.
+    // A timer gap, Secure Input or any new transition invalidates the samples.
+    private func reconciled(_ snapshot: HyperSession) -> Bool {
+        guard let expectedLock, expectedLock != (snapshot == .locked) else { return true }
+        guard snapshot != .paused, Self.second > 0 else {
+            disagreement = nil
+            return false
+        }
+        let now = clock()
+        guard let prior = disagreement, prior.state == snapshot,
+              now - prior.last < 2 * Self.second else {
+            disagreement = (snapshot, now, now)
+            return false
+        }
+        disagreement = (snapshot, prior.first, now)
+        return now - prior.first >= 2 * Self.second
+    }
+
+    func current() -> HyperSession {
+        let snapshot = read()
+        // Never promote Secure Input to a confirmed lock on notification
+        // alone. Reconcile both lock and unlock with an on-console sample.
+        let state: HyperSession
+        if away || sleeping || snapshot == .inactive {
+            disagreement = nil
+            state = .inactive
+        } else if reconciled(snapshot) {
+            disagreement = nil
+            expectedLock = nil
+            state = snapshot
+        } else {
+            state = .inactive
+        }
+        // Include transitions seen only by polling. Secure Input alone
+        // must not disrupt a physical shortcut in the active session.
+        if let previous, previous != state {
+            hyperSince = clock()
+            if previous == .inactive || previous == .locked || state == .inactive || state == .locked {
+                since = hyperSince
+            }
+        }
+        previous = state
+        return state
+    }
+
+    func fresh(_ timestamp: UInt64, hyper: Bool, now: UInt64 = mach_absolute_time()) -> Bool {
+        timestamp > since && (!hyper || timestamp > hyperSince) && timestamp <= now && now - timestamp < Self.second
+    }
+
+    func transition(_ event: Transition) {
+        since = clock()
+        disagreement = nil
+        switch event {
+        case .lock: expectedLock = true
+        case .unlock: expectedLock = false
+        case .resign: away = true
+        case .activate: away = false
+        case .sleep: sleeping = true
+        case .wake: sleeping = false
+        }
+        _ = current()
+        changed?()
+    }
+
+    func watch(_ changed: @escaping () -> Void) {
+        self.changed = changed
+        let distributed = DistributedNotificationCenter.default()
+        for (name, event) in [("com.apple.screenIsLocked", Transition.lock), ("com.apple.screenIsUnlocked", .unlock)] {
+            _ = distributed.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                self?.transition(event)
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (name, event) in [(NSWorkspace.sessionDidResignActiveNotification, Transition.resign),
+                              (NSWorkspace.sessionDidBecomeActiveNotification, .activate),
+                              (NSWorkspace.willSleepNotification, .sleep), (NSWorkspace.didWakeNotification, .wake)] {
+            _ = workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.transition(event)
+            }
+        }
+        _ = current()
     }
 }
 

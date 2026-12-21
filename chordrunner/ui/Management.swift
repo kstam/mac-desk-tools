@@ -55,6 +55,17 @@ struct Management {
         throw Failure("Stopped. ChordRunner agent: \(agent)")
     }
 
+    private func verifiedConfig(_ report: ListenerReport) throws -> (Data, Settings) {
+        let data = try Data(contentsOf: folder.appendingPathComponent("config.json"))
+        let settings = try JSONDecoder().decode(Settings.self, from: data)
+        guard let env = try installed.plist(Layout.agentJob)["EnvironmentVariables"] as? [String: String],
+              let build = env["CHORDRUNNER_SERVICE_CDHASH"],
+              try report.binding == ListenerReport.identity(settings, build: build) else {
+            throw Failure(ListenerReport.restart)
+        }
+        return (data, settings)
+    }
+
     func status() throws -> String {
         let snapshot = try listenerJobs()
         if let failure = snapshot.failure { throw Failure(failure) }
@@ -65,7 +76,14 @@ struct Management {
         }
         guard snapshot.running, snapshot.agentPID == report.pid else { throw Failure("Stopped") }
         guard report.text.hasPrefix("Listening") else { throw Failure(report.text) }
-        return report.text + (try String(contentsOf: folder.appendingPathComponent("config.json"), encoding: .utf8))
+        let (data, settings) = try verifiedConfig(report)
+        let blocked = settings.approvedFingerprint != nil && (try? settings.validate()) == nil
+        let summary: String
+        if blocked { summary = "Listening. \(Settings.review)\n" }
+        else if report.text.hasPrefix("Listening. Script approval required") { summary = "Listening\n" }
+        else { summary = report.text + (report.text.hasSuffix("\n") ? "" : "\n") }
+        let permission = blocked ? "Blocked" : (settings.approvedFingerprint == nil ? "Off" : "On")
+        return summary + "Allow while Mac is locked: \(permission)\n" + String(decoding: data, as: UTF8.self)
     }
 
     func startAgent(register: Bool = true) throws -> String {
@@ -98,7 +116,10 @@ struct Management {
                   snapshot.agentPID == nil || report.pid == snapshot.agentPID else { continue }
             last = report.text
             if KeyboardStatus.isFailure(last) { throw Failure(last) }
-            if snapshot.running && last.hasPrefix("Listening") { return last }
+            if snapshot.running && last.hasPrefix("Listening") {
+                _ = try verifiedConfig(report)
+                return last
+            }
         }
         if last.hasPrefix("Listening") { throw Failure("Listener exited during configuration.") }
         if last.trimmingCharacters(in: .whitespacesAndNewlines) == "Connecting" {
@@ -165,15 +186,38 @@ struct Management {
         return try startAgent(register: false)
     }
 
-    func configure(_ shortcut: String, _ script: String) throws -> String {
+    func configure(_ shortcut: String, _ script: String, _ permission: Settings.Permission = .preserve,
+                   receipt: Receipt? = nil) throws -> String {
+        let runner = installed.path(Layout.runner)
+        // Save an exact revocation before asking macOS to start anything.
+        // A missing executable or a disabled service cannot strand approval.
+        let binding = Settings(shortcut: shortcut, script: script)
+        let revoked: Bool
+        if case .disallow = permission, binding.revokesApproval(at: folder.appendingPathComponent("config.json")) {
+            try command(runner, "configure", shortcut, script, "--disallow-locked")
+            revoked = true
+            try clearStatus()
+            do { try binding.validateBinding() }
+            catch { return "Locked use disabled. Fix the script and save again to restart the listener. \(error)" }
+        } else { revoked = false }
+
+        if let receipt, try prepareServices(receipt, allowSetup: true) != "ready" {
+            throw Failure("Allow ChordRunner in Login Items & Extensions before saving.")
+        }
         try enable("helper")
-        try command(installed.path(Layout.runner), "configure", shortcut, script)
+        if !revoked {
+            switch permission {
+            case .preserve: try command(runner, "configure", shortcut, script)
+            case .disallow: try command(runner, "configure", shortcut, script, "--disallow-locked")
+            case .allow(let fingerprint): try command(runner, "configure", shortcut, script, "--allow-locked", fingerprint)
+            }
+        }
         return try startAgent()
     }
 
     func handle(_ args: [String]) throws -> String {
         guard uid >= 501, geteuid() == uid else { throw Failure("Run as your normal login user.") }
-        if args == ["--help"] { return "chordrunner status | configure SHORTCUT SCRIPT | repair | uninstall | hyper-key [status|off|on KEY]" }
+        if args == ["--help"] { return "chordrunner status | \(Settings.usage) | repair | uninstall | hyper-key [status|off|on KEY]" }
         let source = Layout(root: Bundle.main.bundleURL.path)
         if args == ["verify"] {
             try source.verify(command)
@@ -198,12 +242,12 @@ struct Management {
         if args == ["prepare-removal"] { return try prepareRemoval() }
         if args == ["confirm-removal"] { return try prepareRemoval(confirmOnly: true) }
         if args == ["uninstall"] { return try uninstall() }
-        if args.count == 3 && args.first == "configure" {
-            guard try prepareServices(receipt, allowSetup: true) == "ready" else {
-                throw Failure("Allow ChordRunner in Login Items & Extensions before saving.")
-            }
-            return try configure(args[1], args[2])
+        if args.first == "configure" {
+            guard args.count >= 3 else { throw Failure("Expected \(Settings.usage)") }
+            // Bind a CLI approval before setup can prompt or restart services.
+            let permission = try Settings.Permission(Array(args.dropFirst(3)), script: args[2])
+            return try configure(args[1], args[2], permission, receipt: receipt)
         }
-        throw Failure("Expected status, configure SHORTCUT SCRIPT, repair, or uninstall.")
+        throw Failure("Expected status, \(Settings.usage), repair, or uninstall.")
     }
 }

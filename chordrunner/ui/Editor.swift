@@ -4,7 +4,81 @@ import Carbon.HIToolbox
 @MainActor
 final class Editor: ObservableObject {
     @Published var chord = "" { didSet { edited() } }
-    @Published var path = "" { didSet { edited() } }
+    @Published var path = "" {
+        didSet {
+            if !path.utf8.elementsEqual(oldValue.utf8) {
+                approvedFingerprint = nil
+                review = nil
+            }
+            edited()
+        }
+    }
+    struct Review: Identifiable {
+        let id = UUID()
+        let path: String
+        let fingerprint: String
+        let preview: String?
+        let systemPath: String?
+    }
+    @Published var review: Review?
+    @Published private(set) var reviewing = false
+    @Published private(set) var approvedFingerprint: String?
+    var allowsLocked: Bool { approvedFingerprint != nil }
+    var approvalBlocked: Bool { detail.hasPrefix("Listening. Script approval required") }
+    var ready: Bool { online && !approvalBlocked && !needsRestart }
+    var needsReview: Bool {
+        approvalBlocked && allowsLocked &&
+            baseline.approvedFingerprint == approvedFingerprint
+    }
+    // A previous agent may still report Listening after a failed restart.
+    @Published private var restartPending = false
+    var needsRestart: Bool {
+        draft == baseline && !launchFailed && !needsReview &&
+            (restartPending || detail == ListenerReport.restart ||
+             detail.hasPrefix("Listening. Script blocked.") || (approvalBlocked && !allowsLocked))
+    }
+    var listenerHelp: String {
+        if detail == ListenerReport.restart { return detail }
+        if needsReview { return "Script blocked. Click Review Script… or turn off locked access, then save." }
+        if needsRestart { return "Check the script, then click Save to restart the listener." }
+        if approvalBlocked { return "The saved script is blocked. Save your changes to update it." }
+        return detail
+    }
+    @Published private var legacy = false
+    var needsMigration: Bool { legacy && savedUnlockedOnly }
+    var savedAccessOff: Bool { original != nil && !baseline.script.isEmpty && baseline.approvedFingerprint == nil }
+    var savedUnlockedOnly: Bool { savedAccessOff && draft == baseline }
+    var canReview: Bool { !path.isEmpty && !busy && !recording && !conflict && !reviewing && review == nil }
+
+    func requestReview() async {
+        guard canReview else { return }
+        reviewing = true
+        defer { reviewing = false }
+        let script = path
+        do {
+            let snapshot = try await Task.detached {
+                try ScriptTrust.review(script)
+            }.value
+            guard path.utf8.elementsEqual(script.utf8), !conflict else { return }
+            review = Review(path: script, fingerprint: snapshot.fingerprint, preview: snapshot.preview,
+                            systemPath: snapshot.systemPath)
+        } catch {
+            if !conflict && path.utf8.elementsEqual(script.utf8) { self.error = String(describing: error) }
+        }
+    }
+
+    func approve(_ snapshot: Review) {
+        guard review?.id == snapshot.id, !conflict else { return }
+        review = nil
+        approvedFingerprint = snapshot.fingerprint
+        edited()
+    }
+
+    func disallowLocked() {
+        approvedFingerprint = nil
+        edited()
+    }
+
     @Published var recording = false
     @Published var busy = false
     @Published var saved = false
@@ -34,12 +108,12 @@ final class Editor: ObservableObject {
     private var baseline = Settings(shortcut: "", script: "")
     private var monitor: Any?
     private var pause: FileHandle?
-    private var draft: Settings { Settings(shortcut: chord, script: path) }
+    private var draft: Settings { Settings(shortcut: chord, script: path, approvedFingerprint: approvedFingerprint) }
     var launchFailed: Bool { detail.hasPrefix(ListenerJobs.failurePrefix) }
     var needsLoginApproval: Bool { error.map(Control.requiresLoginApproval) ?? false }
     var canSave: Bool {
-        !busy && !recording && !conflict && !chord.isEmpty && !path.isEmpty &&
-            (draft != baseline || (!online && (!launchFailed || needsLoginApproval)))
+        !busy && !recording && !conflict && !reviewing && review == nil && !chord.isEmpty && !path.isEmpty &&
+            (draft != baseline || needsRestart || (!online && (!launchFailed || needsLoginApproval)))
     }
 
     var inputDenied: Bool { detail.hasPrefix(KeyboardStatus.denied) }
@@ -47,21 +121,38 @@ final class Editor: ObservableObject {
     var needsAccess: Bool {
         !busy && !recording && !online && (inputDenied || access != "granted")
     }
+    var canDisableSavedAccess: Bool {
+        needsAccess && !checkingAccess && !conflict && !reviewing && review == nil && baseline.approvedFingerprint != nil
+    }
+
+    func disableSavedAccess() async {
+        // Never apply a draft or revoke an externally replaced binding.
+        guard canDisableSavedAccess else { return }
+        let savedBinding = baseline
+        load()
+        guard canDisableSavedAccess, baseline == savedBinding else { return }
+        await submit(Settings(shortcut: baseline.shortcut, script: baseline.script), revokeSaved: true)
+    }
+
     var testMessage: String? {
-        guard testing, online, draft == baseline else { return nil }
+        guard testing, online, !needsRestart, !approvalBlocked, draft == baseline else { return nil }
         switch detail {
-        case "Listening": return "Press \(Recorder.display(chord)) on the USB keyboard to test it."
+        case "Listening":
+            let mode = allowsLocked ? "unlocked or locked" : "while unlocked only"
+            return "Press \(Recorder.display(chord)) on the USB keyboard to test it \(mode)."
         case "Listening. Last script exit 0": return "Test passed. /usr/bin/true exited with code 0."
         default: return detail
         }
     }
     var testAvailable: Bool {
-        !busy && !recording && !conflict && !launchFailed && !chord.isEmpty &&
+        !busy && !recording && !conflict && !reviewing && review == nil && !launchFailed && !chord.isEmpty &&
         (original == nil || baseline.script == "/usr/bin/true") &&
         (path.isEmpty || path == "/usr/bin/true")
     }
 
     var title: String {
+        if approvalBlocked { return "Script blocked" }
+        if needsRestart && !busy && !recording && !needsAccess { return "Save to restart" }
         if busy || recording || online || status == "Checking…" { return status }
         if inputDenied && access == "granted" { return "Keyboard access denied" }
         if needsAccess {
@@ -85,18 +176,23 @@ final class Editor: ObservableObject {
         guard !busy && !recording else { return }
         let data = try? Data(contentsOf: file)
         guard force || data != original else { return }
+        review = nil
         if !force && draft != baseline {
             conflict = true
             error = "Settings changed outside this window. Reload before saving."
             return
         }
         testing = false
+        if original != data { restartPending = false }
         original = data
         conflict = false
         let value = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+        let fields = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        legacy = value != nil && fields?["approvedFingerprint"] == nil
         baseline = value ?? Settings(shortcut: "", script: "")
         chord = baseline.shortcut
         path = baseline.script
+        approvedFingerprint = baseline.approvedFingerprint
         if data != nil && value == nil { error = "Cannot read the saved settings. Choose both values again." }
     }
 
@@ -148,6 +244,10 @@ final class Editor: ObservableObject {
     }
 
     private func showFailure(_ message: String) {
+        if message.contains(Settings.review) && allowsLocked {
+            error = needsReview ? nil : "Script changed. Click Review Script… or turn off locked access, then save."
+            return
+        }
         error = (KeyboardStatus.isFailure(message) || launchFailed) && message == detail ? nil : message
     }
 
@@ -158,6 +258,7 @@ final class Editor: ObservableObject {
         error = nil
         status = "Repairing…"
         let (ok, message) = await run(["repair"])
+        if ok { restartPending = false }
         busy = false
         await refresh(recheck: true)
         if !ok {
@@ -169,13 +270,25 @@ final class Editor: ObservableObject {
         }
     }
 
-    func save(test: Bool = false) async {
+    func save(test: Bool = false, keepUnlocked: Bool = false) async {
         load()
-        if test {
+        if keepUnlocked {
+            guard needsMigration && canReview else { return }
+        } else if test {
             guard testAvailable else { return }
             path = "/usr/bin/true"
         } else if !canSave { return }
-        do { try draft.validate() } catch { self.error = String(describing: error); return }
+        await submit(draft, keepUnlocked: keepUnlocked)
+    }
+
+    private func submit(_ submitted: Settings, keepUnlocked: Bool = false, revokeSaved: Bool = false) async {
+        let revoking = submitted.approvedFingerprint == nil && baseline.approvedFingerprint != nil &&
+            submitted.script.utf8.elementsEqual(baseline.script.utf8) && submitted.shortcut == baseline.shortcut
+        if !revoking {
+            do { try submitted.validateBinding() } catch { self.error = String(describing: error); return }
+        }
+        // The CLI validates the file and rechecks the reviewed bytes at save time.
+        // Never recompute an approval from the path when saving a shortcut edit.
         busy = true
         revision += 1
         error = nil
@@ -183,18 +296,45 @@ final class Editor: ObservableObject {
         status = "Starting listener…"
         online = false
         testing = false
-        let submitted = draft
-        let (ok, message) = await run(["configure", submitted.shortcut, submitted.script])
+        var args = ["configure", submitted.shortcut, submitted.script]
+        if keepUnlocked || (original != nil && baseline.script.isEmpty) ||
+            submitted.approvedFingerprint != baseline.approvedFingerprint ||
+            (!submitted.script.utf8.elementsEqual(baseline.script.utf8) && submitted.approvedFingerprint != nil) {
+            if let fingerprint = submitted.approvedFingerprint {
+                args += ["--allow-locked", fingerprint]
+            } else {
+                args += ["--disallow-locked"]
+            }
+        }
+        let (ok, message) = await run(args)
         busy = false
-        load(force: true)
+        if revokeSaved {
+            // A denial can follow a successful write. Advance only the saved
+            // baseline and never let a draft silently restore this approval.
+            if let data = try? Data(contentsOf: file),
+               (try? JSONDecoder().decode(Settings.self, from: data)) == submitted {
+                original = data
+                baseline = submitted
+                if path.utf8.elementsEqual(submitted.script.utf8) { approvedFingerprint = nil }
+            } else {
+                load()
+            }
+        } else {
+            // A rejected edit leaves the original file intact. Retain the draft.
+            load(force: ok || (try? Data(contentsOf: file)) != original)
+        }
         // A corrected script can be saved while launchd still needs repair.
-        saved = ok || (message.hasPrefix(ListenerJobs.failurePrefix) && baseline == submitted)
+        saved = draft == submitted && (ok || (message.hasPrefix(ListenerJobs.failurePrefix) && baseline == submitted))
         // Configure persists settings before attempting to open the keyboard.
         // Keep this test armed through a denial only if the saved pair matches.
         testing = baseline == submitted && submitted.script == "/usr/bin/true" &&
             (ok || message.hasPrefix(KeyboardStatus.denied))
+        if baseline == submitted {
+            restartPending = ok ? revoking && message.hasPrefix("Locked use disabled.") :
+                !message.hasPrefix(KeyboardStatus.denied) && !message.hasPrefix(ListenerJobs.failurePrefix)
+        }
         await refresh()
-        if !ok { showFailure(message) }
+        if !ok && !conflict { showFailure(message) }
         if inputDenied { await checkAccess() }
     }
 

@@ -1,6 +1,6 @@
 # Switch the Dell with a keyboard shortcut
 
-[Install the shared script](../README.md#install-the-shared-script) on each Mac first. Choose one trigger per Mac. With ChordRunner, choose the installed executable in the settings window. The examples use **⌃⌥⌘J**. Check for conflicting bindings under **System Settings → Keyboard → Keyboard Shortcuts**.
+[Install the shared script](../README.md#install-the-shared-script) on each Mac first. Choose one trigger per Mac. With ChordRunner, choose the installed executable in the settings window. For locked switching, [allow locked access](../../chordrunner/README.md#allow-while-mac-is-locked) on each Mac. Review and approve any changed switch script before using it again. The examples use **⌃⌥⌘J**. Check for conflicting bindings under **System Settings → Keyboard → Keyboard Shortcuts**.
 
 ## Apple Shortcuts for unlocked sessions
 

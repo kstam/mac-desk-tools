@@ -45,9 +45,13 @@ def main():
     hyper = sub.add_parser("hyper-key", help="Manage the separate Hyper Key login service")
     hyper.add_argument("mode", choices=["status", "off", "on"], nargs="?", default="status")
     hyper.add_argument("key", nargs="?", help="caps-lock or left/right-control, -option, -shift, -command")
-    config = sub.add_parser("configure")
+    config = sub.add_parser("configure", allow_abbrev=False)
     config.add_argument("shortcut")
     config.add_argument("script")
+    approval = config.add_mutually_exclusive_group()
+    approval.add_argument("--allow-locked", nargs="?", const=True, metavar="FINGERPRINT",
+                          help="Approve this reviewed script while locked. Put this flag after SCRIPT.")
+    approval.add_argument("--disallow-locked", action="store_true", help="Allow only while unlocked")
     args = cli.parse_args()
     if args.action == "check":
         check()
@@ -65,7 +69,16 @@ def main():
         return
     if not control.is_file():
         sys.exit("Install ChordRunner first.")
-    os.execv(control, [str(control), *sys.argv[1:]])
+    forwarded = sys.argv[1:]
+    if args.action == "configure":
+        forwarded = ["configure", args.shortcut, args.script]
+        if args.disallow_locked:
+            forwarded.append("--disallow-locked")
+        elif args.allow_locked is not None:
+            forwarded.append("--allow-locked")
+            if args.allow_locked is not True:
+                forwarded.append(args.allow_locked)
+    os.execv(control, [str(control), *forwarded])
 
 
 if __name__ == "__main__":

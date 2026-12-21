@@ -16,9 +16,10 @@ enum ManagementTests {
         try testPackagePolicy(source)
         try testRemovalPackage(root, receipt: Receipt.forBundle(source))
         try testHyper(root, source)
-        try testLifecycle(root)
-        try testLaunchRepair(root)
-        try testRegistrationRefresh(root)
+        try testLockedAccess(root, source)
+        try testLifecycle(root, source)
+        try testLaunchRepair(root, source)
+        try testRegistrationRefresh(root, source)
         try testActivation(root)
         try testInputAccess(root)
         try testRefresh(root, source)
@@ -316,7 +317,90 @@ enum ManagementTests {
         precondition(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path))
     }
 
-    static func testLifecycle(_ folder: URL) throws {
+    static func agentBuild(_ source: Layout) throws -> String {
+        let env = try source.plist(Layout.agentJob)["EnvironmentVariables"] as! [String: String]
+        return env["CHORDRUNNER_SERVICE_CDHASH"]!
+    }
+
+    static func listening(_ settings: Settings, _ build: String, pid: Int = 123,
+                          message: String = "Listening") throws -> Data {
+        let identity = try ListenerReport.identity(settings, build: build)
+        return Data("\(pid) \(identity)\n\(message)\n".utf8)
+    }
+
+    static func testLockedAccess(_ root: URL, _ source: Layout) throws {
+        let folder = root.appendingPathComponent("locked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let config = folder.appendingPathComponent("config.json")
+        let script = folder.appendingPathComponent("test")
+        let shortcut = "ctrl+cmd+k"
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let approved = try Settings.Permission(["--allow-locked"], script: script.path)
+        var calls = [[String]]()
+        var pid = 14
+        var control = Management(folder: folder, installed: source)
+        let status = control.statusFile
+        let build = try agentBuild(source)
+        var failRestart = false
+        control.pause = { try! listening(Settings.read(config), build, pid: pid).write(to: status) }
+        control.command = Command { args in
+            calls.append(args)
+            switch args[1] {
+            case "configure":
+                let permission = try Settings.Permission(Array(args.dropFirst(4)), script: args[3])
+                try Settings.configure(args[2], args[3], permission, at: config)
+            case "print": return (0, "job\n\tpid = \(pid)\n}")
+            case "kickstart":
+                if failRestart { return (1, "Restart failed") }
+                pid += 1
+            case "--service": return (0, "enabled")
+            default: fatalError("Unexpected command")
+            }
+            return (0, "")
+        }
+        _ = try control.configure(shortcut, script.path, approved)
+        let on = try control.status()
+        precondition(on.contains("Listening\nAllow while Mac is locked: On"))
+        let loaded = try Settings.read(config)
+        // A failed restart leaves the old PID alive. Even a fresh exit from
+        // that process cannot attest to a new approval or shortcut.
+        failRestart = true
+        rejects("Restart failed") { _ = try control.configure(shortcut, script.path, .disallow) }
+        try listening(loaded, build, pid: pid, message: "Listening. Last script exit 0").write(to: status)
+        rejects(ListenerReport.restart) { _ = try control.status() }
+        let current = try Settings.read(config)
+        try listening(current, "older-build", pid: pid).write(to: status)
+        rejects(ListenerReport.restart) { _ = try control.status() }
+        try Data("\(pid)\nListening\n".utf8).write(to: status)
+        rejects(ListenerReport.restart) { _ = try control.status() }
+        failRestart = false
+        let reportCurrent = control.pause
+        control.pause = { try! listening(loaded, build, pid: pid).write(to: status) }
+        rejects(ListenerReport.restart) { _ = try control.startAgent() }
+        control.pause = reportCurrent
+        _ = try control.configure(shortcut, script.path, approved)
+        try Settings.configure("ctrl+cmd+j", script.path, .preserve, at: config)
+        rejects(ListenerReport.restart) { _ = try control.status() }
+        try Settings.configure(shortcut, script.path, .preserve, at: config)
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: script)
+        let blocked = try control.status()
+        precondition(blocked.hasPrefix("Listening. Script approval required") && blocked.contains("--disallow-locked"))
+        calls.removeAll()
+        _ = try control.configure(shortcut, script.path, .disallow)
+        let off = try control.status()
+        precondition(off.contains("Allow while Mac is locked: Off") && calls.filter { $0[1] == "configure" }.count == 1)
+        _ = try control.configure(shortcut, script.path, .allow(ScriptTrust.fingerprint(script.path)))
+        try FileManager.default.removeItem(at: script)
+        calls.removeAll()
+        let reply = try control.configure(shortcut, script.path, .disallow)
+        precondition(reply.hasPrefix("Locked use disabled") && calls.count == 1 && calls[0][1] == "configure")
+        precondition(!FileManager.default.fileExists(atPath: status.path))
+        let revoked = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: config))
+        precondition(revoked.approvedFingerprint == nil)
+    }
+
+    static func testLifecycle(_ folder: URL, _ source: Layout) throws {
         var calls = [[String]]()
         var states = ["helper": "enabled", "agent": "enabled"]
         var missing: Int32 = 113
@@ -325,9 +409,11 @@ enum ManagementTests {
         var pid = true
         var agentPID = 123
         var ready = true
-        var control = Management(folder: folder)
+        var control = Management(folder: folder, installed: source)
         let status = control.statusFile
-        let write = { try! "\(agentPID)\nListening\n".write(to: status, atomically: true, encoding: .utf8) }
+        let build = try agentBuild(source)
+        let settings = Settings(shortcut: "cmd+ctrl+j", script: "/usr/bin/true")
+        let write = { try! listening(settings, build, pid: agentPID).write(to: status) }
         control.pause = { if ready { write() } }
         control.command = Command { args in
             calls.append(args)
@@ -419,6 +505,9 @@ enum ManagementTests {
         precondition(!FileManager.default.fileExists(atPath: status.path))
         precondition(!calls.contains { $0.contains("kickstart") })
         states["agent"] = "enabled"
+        let config = folder.appendingPathComponent("config.json")
+        try settings.save(config)
+        defer { try? FileManager.default.removeItem(at: config) }
         for existing in [true, false] {
             loaded = existing
             calls.removeAll()
@@ -441,9 +530,6 @@ enum ManagementTests {
         rejects("Stopped") { _ = try control.status() }
         try Data("\(agentPID)\n\(KeyboardStatus.denied)".utf8).write(to: status)
         rejects(KeyboardStatus.denied) { _ = try control.status() }
-        let config = folder.appendingPathComponent("config.json")
-        try Settings(shortcut: "cmd+ctrl+j", script: "/usr/bin/true").save(config)
-        defer { try? FileManager.default.removeItem(at: config) }
         states["agent"] = "approval"
         calls.removeAll()
         rejects("approval") { _ = try control.retryInput() }
@@ -456,7 +542,7 @@ enum ManagementTests {
         precondition(!calls.contains { $0.contains("configure") || $0.contains("register") })
     }
 
-    static func testLaunchRepair(_ folder: URL) throws {
+    static func testLaunchRepair(_ folder: URL, _ source: Layout) throws {
         let failed = """
         job = {
         \tstate = spawn scheduled
@@ -471,8 +557,9 @@ enum ManagementTests {
         let settings = Settings(shortcut: "ctrl+opt+cmd+k", script: "/usr/bin/true")
         try settings.save(config)
         defer { try? FileManager.default.removeItem(at: config) }
-        var control = Management(folder: folder, pause: {})
+        var control = Management(folder: folder, pause: {}, installed: source)
         let status = control.statusFile
+        let build = try agentBuild(source)
         defer { try? FileManager.default.removeItem(at: status) }
         let agent = control.agentJob
         var jobs = ["agent": failed, "helper": idle]
@@ -504,7 +591,7 @@ enum ManagementTests {
                 precondition(states["helper"] == "enabled" && jobs["helper"] == idle)
                 states[kind] = "enabled"
                 jobs = ["agent": running, "helper": running]
-                try "123\nListening\n".write(to: status, atomically: true, encoding: .utf8)
+                try listening(settings, build).write(to: status)
             }
             return (0, states[kind]!)
         }
@@ -554,12 +641,13 @@ enum ManagementTests {
         precondition(actions.isEmpty)
     }
 
-    static func testRegistrationRefresh(_ folder: URL) throws {
+    static func testRegistrationRefresh(_ folder: URL, _ source: Layout) throws {
         let config = folder.appendingPathComponent("config.json")
         let settings = Settings(shortcut: "ctrl+opt+cmd+k", script: "/usr/bin/true")
         try settings.save(config)
-        var control = Management(folder: folder)
+        var control = Management(folder: folder, installed: source)
         let status = control.statusFile
+        let build = try agentBuild(source)
         defer {
             try? FileManager.default.removeItem(at: status)
             try? FileManager.default.removeItem(at: config)
@@ -612,7 +700,7 @@ enum ManagementTests {
                     try Data("123\nConnecting\n".utf8).write(to: status)
                 } else {
                     jobs = ["agent": running, "helper": running]
-                    try Data("123\nListening\n".utf8).write(to: status)
+                    try listening(settings, build).write(to: status)
                 }
             }
             return (0, "enabled")
@@ -661,7 +749,7 @@ enum ManagementTests {
             ticks += 1
             if ticks == 40 {
                 jobs = ["agent": running, "helper": running]
-                try! Data("123\nListening\n".utf8).write(to: status)
+                try! listening(settings, build).write(to: status)
             }
         }
         let automatic = try control.startAgent()

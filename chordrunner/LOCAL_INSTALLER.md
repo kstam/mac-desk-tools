@@ -1,6 +1,6 @@
 # Build a local ChordRunner installer
 
-Use this workflow to install or upgrade ChordRunner on the Mac that builds it. These instructions cover 1.6.13 (build 32). **No Apple Account or Developer Program membership is needed.** For tests only, use [From source](README.md#from-source).
+Use this workflow to install or upgrade ChordRunner on the Mac that builds it. These instructions cover 1.7.0 (build 33). **No Apple Account or Developer Program membership is needed.** For tests only, use [From source](README.md#from-source).
 
 The local build signs ChordRunner, its helper, the login agents and the installer policy executable. **The two `.pkg` files remain unsigned.** Keep them on the build Mac. For distribution, use the [Developer ID and notarization workflow](README.md#create-a-signed-disk-image).
 
@@ -90,7 +90,7 @@ Check that the printed version and build are the ones you intended. `pkgutil --c
 ## Install and confirm
 
 1. In Finder, use **Go → Go to Folder** and paste the printed directory. Double-click **Install ChordRunner.pkg** and complete macOS Installer yourself. Save the matching **Remove ChordRunner.pkg** alongside it.
-2. Open ChordRunner from Applications. For [Hyper Key](README.md#hyper-key) alone, select that tab and follow its setup, then skip to step 3. For **Script Shortcut**, click **Continue** on first use. Follow [the permission steps](README.md#permissions) for **ChordRunner** in Login Items and **ChordRunnerHelper** in Input Monitoring. Record a shortcut or review your existing one, choose your script and click **Save** if needed. Wait for **Listening**.
+2. Open ChordRunner from Applications. For [Hyper Key](README.md#hyper-key) alone, select that tab and follow its setup, then skip to step 3. For **Script Shortcut**, click **Continue** on first use. Follow [the permission steps](README.md#permissions) for **ChordRunner** in Login Items and **ChordRunnerHelper** in Input Monitoring. Record a shortcut or review your existing one, choose your script and click **Save** if needed. Wait for **Listening**. Older settings allow unlocked use only. [Approve the script for locked use](README.md#allow-while-mac-is-locked) if desired.
 3. Run `./bin/chordrunner status` for Script Shortcut or `./bin/chordrunner hyper-key status` for Hyper Key. Check the retained uninstaller in the same shell where you set `pair`.
 
    ```sh

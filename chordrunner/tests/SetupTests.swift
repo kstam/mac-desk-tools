@@ -164,6 +164,166 @@ enum SetupTests {
         model.error = "Allow ChordRunner in Login Items & Extensions, then click Save."
         await model.refresh(recheck: true)
         precondition(model.online && !model.needsLoginApproval && model.error == nil)
+        try await lockedPermission(file)
+        try await revokeWithoutAccess(file, denial: denial)
         print("Input Monitoring, listener recovery and shortcut test checks passed")
+    }
+
+    @MainActor
+    private static func lockedPermission(_ file: URL) async throws {
+        var requests: [[String]] = []
+        var report = "Listening"
+        var restartFails = false
+        let editor = Editor(file: file) { args in
+            if args == ["status"] { return (report != ListenerReport.restart, report) }
+            if args == ["check-input"] { return (true, "granted") }
+            precondition(args.first == "configure")
+            requests.append(args)
+            do {
+                let permission = try Settings.Permission(Array(args.dropFirst(3)), script: args[2])
+                try Settings.configure(args[1], args[2], permission, at: file)
+                if !FileManager.default.fileExists(atPath: args[2]) {
+                    return (true, "Locked use disabled. Fix the script and save again to restart the listener.")
+                }
+                if restartFails { return (false, "Listener restart failed") }
+                report = "Listening"
+                return (true, report)
+            } catch { return (false, String(describing: error)) }
+        }
+        try JSONEncoder().encode(["shortcut": "ctrl+opt+cmd+k", "script": "/usr/bin/true"]).write(to: file)
+        await editor.refresh()
+        precondition(editor.online && editor.needsMigration && !editor.allowsLocked)
+        await editor.save(keepUnlocked: true)
+        precondition(requests.last?.last == "--disallow-locked" && !editor.needsMigration && editor.savedUnlockedOnly)
+        requests.removeAll()
+        await editor.requestReview()
+        let test = editor.review!
+        editor.review = nil
+        editor.approve(test)
+        precondition(!editor.allowsLocked && requests.isEmpty)
+        await editor.requestReview()
+        editor.approve(editor.review!)
+        await editor.save(test: true)
+        precondition(requests.last?.suffix(2) == ["--allow-locked", test.fingerprint])
+        precondition(editor.allowsLocked && editor.testMessage?.contains("Press") == true)
+        report = "Listening. Last script exit 0"
+        await editor.refresh()
+        precondition(editor.testMessage?.contains("passed") == true)
+        editor.load(force: true)
+        precondition(editor.allowsLocked && editor.testMessage == nil)
+        editor.chord = "ctrl+cmd+q"
+        await editor.save()
+        precondition(requests.last?.count == 3 && editor.allowsLocked)
+        editor.path = "/usr/bin/false"
+        editor.path = "/usr/bin/true"
+        precondition(!editor.allowsLocked && editor.canSave)
+        await editor.save(test: true)
+        precondition(requests.last?.last == "--disallow-locked" && editor.savedUnlockedOnly)
+
+        precondition(editor.testMessage?.contains("unlocked only") == true)
+        let script = file.deletingLastPathComponent().appendingPathComponent("test.sh")
+        editor.path = script.path
+        await editor.requestReview()
+        precondition(editor.error != nil && editor.review == nil)
+        let source = "#!/bin/sh\nexit 1\n"
+        try Data(source.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        await editor.requestReview()
+        let first = editor.review!
+        precondition(first.preview == source)
+        editor.approve(first)
+        try Data((source + "# changed\n").utf8).write(to: script)
+        await editor.save()
+        precondition(requests.last?.last == first.fingerprint)
+        precondition(editor.error != nil && editor.path == script.path && editor.canSave)
+        await editor.requestReview()
+        editor.approve(editor.review!)
+        await editor.save()
+        precondition(editor.saved && editor.allowsLocked && editor.approvedFingerprint != first.fingerprint)
+        try Data(source.utf8).write(to: script)
+        report = "Listening. \(Settings.review)\nAllow while Mac is locked: Blocked"
+        await editor.refresh()
+        precondition(editor.online && editor.needsReview && editor.title == "Script blocked")
+        precondition(editor.listenerHelp.contains("Review Script") && !editor.listenerHelp.contains("--"))
+        editor.chord = "ctrl+cmd+j"
+        await editor.save()
+        precondition(requests.last?.count == 3 && editor.needsReview && editor.chord == "ctrl+cmd+j")
+        editor.load(force: true)
+        await editor.requestReview()
+        editor.approve(editor.review!)
+        precondition(!editor.needsReview && !editor.ready && editor.title == "Script blocked")
+        precondition(editor.listenerHelp.contains("Save") && editor.canSave)
+        editor.disallowLocked()
+        precondition(!editor.ready && editor.title == "Script blocked" && editor.listenerHelp.contains("Save"))
+        editor.load(force: true)
+        try FileManager.default.removeItem(at: script)
+        report = "Listening"
+        editor.disallowLocked()
+        await editor.save()
+        precondition(editor.savedUnlockedOnly && requests.last?.last == "--disallow-locked")
+        precondition(editor.online && editor.needsRestart && editor.canSave)
+        precondition(editor.listenerHelp.contains("Save") && editor.title == "Save to restart")
+        try Data(source.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        await editor.refresh()
+        precondition(editor.canSave && !editor.allowsLocked)
+        restartFails = true
+        await editor.save()
+        precondition(editor.canSave && editor.needsRestart && editor.error == "Listener restart failed")
+        restartFails = false
+        await editor.save()
+        precondition(editor.saved && !editor.needsRestart && !editor.canSave && !editor.allowsLocked)
+        report = ListenerReport.restart
+        await editor.refresh()
+        precondition(!editor.online && !editor.ready && editor.canSave && editor.needsRestart)
+        precondition(editor.listenerHelp.contains("unverified") && editor.title == "Save to restart")
+        report = "Listening. Script blocked. Check the saved settings and save again to restart the listener."
+        await editor.refresh()
+        precondition(editor.canSave && editor.needsRestart)
+    }
+
+    @MainActor
+    private static func revokeWithoutAccess(_ file: URL, denial: String) async throws {
+        let path = "/usr/bin/true"
+        let shortcut = "ctrl+cmd+j"
+        try Settings.configure(shortcut, path, .allow(ScriptTrust.fingerprint(path)), at: file)
+        var attempts = 0
+        let editor = Editor(file: file) { args in
+            switch args[0] {
+            case "status": return (false, denial)
+            case "check-input": return (true, "denied")
+            case "configure":
+                precondition(args == ["configure", shortcut, path, "--disallow-locked"])
+                attempts += 1
+                if attempts == 1 { return (false, "Cannot save settings") }
+                try! Settings.configure(shortcut, path, .disallow, at: file)
+                return (false, denial)
+            default: fatalError("Unexpected permission or startup request")
+            }
+        }
+        await editor.refresh()
+        precondition(editor.needsAccess && editor.canDisableSavedAccess)
+        editor.path = "/usr/bin/false"
+        editor.chord = "ctrl+cmd+k"
+        precondition(editor.canDisableSavedAccess)
+        await editor.disableSavedAccess()
+        precondition(editor.error == "Cannot save settings" && editor.canDisableSavedAccess)
+        await editor.disableSavedAccess()
+        precondition(attempts == 2 && editor.needsAccess && editor.savedAccessOff && !editor.canDisableSavedAccess)
+        precondition(editor.path == "/usr/bin/false" && editor.chord == "ctrl+cmd+k" && !editor.saved)
+        let saved = try Settings.read(file)
+        precondition(saved == Settings(shortcut: shortcut, script: path))
+
+        try Settings.configure(shortcut, path, .allow(ScriptTrust.fingerprint(path)), at: file)
+        editor.load(force: true)
+        editor.chord = "ctrl+cmd+k"
+        await editor.disableSavedAccess()
+        precondition(editor.chord == "ctrl+cmd+k" && !editor.allowsLocked && editor.savedAccessOff)
+        try Settings.configure(shortcut, path, .allow(ScriptTrust.fingerprint(path)), at: file)
+        editor.load(force: true)
+        editor.path = ""
+        try Settings.configure("ctrl+cmd+b", path, .preserve, at: file)
+        await editor.disableSavedAccess()
+        precondition(attempts == 3 && editor.conflict && !editor.canDisableSavedAccess)
     }
 }

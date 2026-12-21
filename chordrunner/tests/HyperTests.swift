@@ -173,6 +173,81 @@ enum HyperTests {
         print("Hyper Key automatic activation, missing grants and silent login checks passed")
     }
 
+    static func testSession() {
+        var snapshot = HyperSession.active
+        let monitor = SessionMonitor(read: { snapshot })
+        precondition(monitor.current().remaps)
+        let queued = mach_absolute_time()
+        snapshot = .paused
+        precondition(monitor.current() == .paused)
+        snapshot = .active
+        precondition(monitor.current().remaps)
+        precondition(monitor.fresh(queued, hyper: false) && !monitor.fresh(queued, hyper: true))
+        precondition(!monitor.fresh(queued, hyper: false, now: queued + SessionMonitor.second))
+        precondition(!monitor.fresh(queued, hyper: false, now: queued - 1))
+        monitor.transition(.lock)
+        precondition(monitor.since >= queued && monitor.current() == .inactive)
+        snapshot = .paused
+        precondition(monitor.current() == .inactive)
+        snapshot = .locked
+        precondition(monitor.current() == .locked)
+        monitor.transition(.unlock)
+        precondition(monitor.current() == .inactive)
+        snapshot = .active
+        precondition(monitor.current().remaps)
+        monitor.transition(.resign)
+        precondition(monitor.current() == .inactive)
+        monitor.transition(.sleep)
+        monitor.transition(.activate)
+        precondition(monitor.current() == .inactive)
+        snapshot = .paused
+        monitor.transition(.wake)
+        precondition(monitor.current() == .paused)
+        monitor.transition(.resign)
+        snapshot = .inactive
+        monitor.transition(.activate)
+        monitor.transition(.lock)
+        precondition(monitor.current() == .inactive)
+        snapshot = .locked
+        precondition(monitor.current() == .locked)
+        monitor.transition(.unlock)
+        let before = mach_absolute_time()
+        snapshot = .active
+        precondition(monitor.current().remaps && monitor.since >= before)
+
+        // A late lock after unlock, with the paired notification lost.
+        var now: UInt64 = 1
+        let polling = SessionMonitor(clock: { now }, read: { snapshot })
+        func poll(_ expected: HyperSession, after seconds: UInt64 = 1) {
+            now += seconds * SessionMonitor.second
+            precondition(polling.current() == expected)
+        }
+        polling.transition(.lock)
+        poll(.inactive)
+        poll(.inactive, after: 4) // no single late sample can reopen the gate
+        poll(.inactive)
+        poll(.active)
+        precondition(!polling.fresh(now - 1, hyper: false, now: now))
+        precondition(polling.fresh(now + 1, hyper: true, now: now + 1))
+        polling.transition(.lock)
+        poll(.inactive)
+        snapshot = .paused
+        for _ in 0..<4 { poll(.inactive) }
+        snapshot = .active
+        poll(.inactive)
+        poll(.inactive)
+        polling.transition(.resign)
+        for _ in 0..<4 { poll(.inactive) }
+        polling.transition(.activate)
+        poll(.inactive)
+        poll(.active)
+        snapshot = .locked
+        polling.transition(.unlock)
+        poll(.inactive)
+        poll(.locked)
+        precondition(!polling.fresh(now - 1, hyper: true, now: now))
+    }
+
     static func testGuide() {
         let current = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
         let waiting = HyperPermission.postEvent.waiting
@@ -297,6 +372,7 @@ enum HyperTests {
             exit(SetupProbe.run(Array(CommandLine.arguments.dropFirst()), access: access))
         }
         testGuide()
+        testSession()
         testCapsRecovery()
         testRecorderEvents()
         testEventAccess()

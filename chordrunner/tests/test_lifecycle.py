@@ -20,12 +20,25 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][0].name, "package.sh")
 
     @patch("os.execv")
+    @patch("pathlib.Path.is_file", return_value=True)
+    def test_explicit_fingerprint_is_forwarded_as_a_value(self, exists, execute):
+        command = ["configure", "ctrl+cmd+j", "/usr/bin/true"]
+        for value in ("a" * 64, ""):
+            for args in (["--allow-locked", value], ["--allow-locked=" + value]):
+                with self.subTest(args=args), patch("sys.argv", ["chordrunner", *command, *args]):
+                    self.main()
+                    self.assertEqual(execute.call_args.args[1][1:], [*command, "--allow-locked", value])
+
+    @patch("os.execv")
     @patch("subprocess.run")
     @patch("pathlib.Path.is_file", return_value=True)
     def test_build_only_for_install_or_update(self, exists, run, execute):
         for args in (["install"], ["update"], ["status"], ["uninstall"],
                      ["hyper-key", "status"], ["hyper-key", "off"], ["hyper-key", "on", "left-option"],
-                     ["configure", "ctrl+cmd+j", "/usr/bin/true"]):
+                     ["configure", "ctrl+cmd+j", "/usr/bin/true"],
+                     ["configure", "ctrl+cmd+j", "/usr/bin/true", "--allow-locked"],
+                     ["configure", "ctrl+cmd+j", "/usr/bin/true", "--allow-locked", "a" * 64],
+                     ["configure", "ctrl+cmd+j", "/usr/bin/true", "--disallow-locked"]):
             with self.subTest(args=args), patch("sys.argv", ["chordrunner", *args]):
                 run.reset_mock()
                 execute.reset_mock()
