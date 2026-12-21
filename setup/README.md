@@ -1,28 +1,31 @@
 # Dell setup scripts
 
-Use these scripts to switch a Dell U4025QW between two Macs or to add hardware controls to BetterDisplay. The two installers work independently. Run all examples from the **setup directory** containing `install-switch.sh` as your normal login user.
+Use these scripts to switch a Dell U4025QW between two Macs or to add hardware controls to BetterDisplay. For the full workflow, start with [Set up two Macs](../SETUP.md). You can install the shortcut without adding sliders or changing BetterDisplay preferences. Run all examples from the **setup directory** containing `install-switch.sh` as your normal login user.
 
 ## Requirements
 
 | Connection | Software needed on that Mac |
 |---|---|
-| WD25 → DisplayPort | `wd25-ddc` installed at `~/.local/bin/wd25-ddc` |
+| WD25 → DisplayPort | [wd25-ddc](../wd25-ddc/README.md#install) installed at `~/.local/bin/wd25-ddc` |
 | Direct Thunderbolt | [BetterDisplay](https://betterdisplay.pro/) in `/Applications` with native DDC enabled for the Dell |
 
 Enable **Others → DDC/CI** on the monitor. For USB switching, connect the dock to a Dell USB upstream port, assign it to DisplayPort in the KVM settings and plug the shared peripherals into the monitor. If a Mac may use either cable, install both tools on it.
 
 ## Install the shared script
 
-Run this on both Macs, including the one you switch back from. You can install before docking.
+Preview on each Mac, even before docking. The installer never sends monitor commands.
 
 ```sh
 ./install-switch.sh --dry-run
-./install-switch.sh --apply
 ```
 
-This installs [switch-dell-input](switch-dell-input) as `~/.local/bin/switch-dell-input`. The installer sends no monitor commands, leaves an identical executable alone and refuses to replace a customized file or symbolic link.
+| Result | Next step |
+|---|---|
+| `Would install` | Check the destination, then run `./install-switch.sh --apply`. |
+| `Already installed` | The file is executable and matches [the source](switch-dell-input). Continue to shortcut setup. |
+| `Review the existing file` | The installer left a different file or symlink untouched. Inspect it and preserve custom changes before replacing anything. |
 
-Choose that executable in ChordRunner or follow the [Apple Shortcuts instructions](docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) for unlocked sessions. **Running the executable changes the monitor input.** Eject shared drives and test the return trip with both Macs awake and unlocked. See [cable detection and recovery](docs/shortcuts.md#what-a-keypress-does).
+Choose `~/.local/bin/switch-dell-input` in [ChordRunner](docs/shortcuts.md#chordrunner) or [Apple Shortcuts](docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions). **Running this file changes the monitor input.** Eject shared drives and follow [Test and recover](docs/shortcuts.md#test-and-recover) before trying it.
 
 To remove it, first disable any shortcut that calls it. Remove `~/.local/bin/switch-dell-input` after checking that it is still the installed copy.
 
@@ -32,7 +35,7 @@ On each Mac, open BetterDisplay once with the Dell connected to save its profile
 
 | Connection | Preview | Changes |
 |---|---|---|
-| WD25 DisplayPort | `./betterdisplay.sh --dry-run` | Disable lock dimming and screen-off, install hardware sliders and input buttons through the WD25 helper (BetterDisplay Pro) |
+| WD25 DisplayPort | `./betterdisplay.sh --dry-run` | Disable lock dimming and screen-off, install hardware sliders and input buttons through the `wd25-ddc` (BetterDisplay Pro) |
 | Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --dry-run` | Disable lock dimming and screen-off only, preserving native DDC and manual controls |
 
 Review the preview before applying. See [BetterDisplay setup and rollback](docs/betterdisplay.md) for the apply command, profile checks and manual alternatives.

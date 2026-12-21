@@ -6,7 +6,7 @@ Switch a Dell U4025QW between two Macs with one shortcut, or use each tool on it
   <tr>
     <td align="center" valign="top" width="33.33%">
       <a href="wd25-awake/README.md"><img src="docs/artwork/wd25-awake.svg" alt=""><br><strong>WD25&nbsp;Awake</strong></a><br>
-      Keep your MacBook awake on dock power, even with the lid closed.
+      Keep your MacBook awake with the WD25 and AC power, even with the lid closed.
     </td>
     <td align="center" valign="top" width="33.33%">
       <a href="chordrunner/README.md"><img src="docs/artwork/chordrunner.svg" alt=""><br><strong>ChordRunner</strong></a><br>
@@ -32,7 +32,7 @@ The Dell’s built-in KVM handles USB switching. Plug shared devices into the mo
 | Connected through a WD25 dock over DisplayPort | `wd25-ddc` selects Thunderbolt |
 | Connected directly over Thunderbolt | BetterDisplay selects DisplayPort |
 
-Use [Apple Shortcuts](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) while unlocked, or [ChordRunner](chordrunner/README.md) with a supported USB Magic Keyboard. To switch while locked, [approve the script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac. Anyone at the keyboard can then trigger it while you’re signed in and locked.
+Use [Apple Shortcuts](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) while unlocked, or [ChordRunner](chordrunner/README.md) with a supported USB Magic Keyboard. To switch while locked with ChordRunner, [approve the script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac. Anyone at the keyboard can then trigger it while you’re signed in and locked.
 
 **Eject shared USB drives before switching.** Test both directions with both Macs unlocked first. If you lose control, use the Dell’s joystick to select the input. [Testing and recovery →](setup/docs/shortcuts.md#test-and-recover)
 
@@ -55,7 +55,7 @@ git clone https://github.com/kstam/mac-desk-tools.git
 cd mac-desk-tools
 ```
 
-Follow the [two-Mac guide](SETUP.md) or the individual tool’s README to build and install it. You can build and test ChordRunner alone with `./chordrunner/build.sh`.
+Follow the [two-Mac guide](SETUP.md) or start with [WD25 Awake](wd25-awake/README.md#build-and-install-locally), [ChordRunner](chordrunner/README.md#install) or [wd25-ddc](wd25-ddc/README.md#install). To preview the switch script and BetterDisplay changes separately, see [Dell setup scripts](setup/README.md).
 
 ## Check the repository
 

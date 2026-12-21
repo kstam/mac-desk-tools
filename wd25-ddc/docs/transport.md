@@ -1,22 +1,24 @@
 # DisplayPort sideband transport
 
-## Source layout
-
-| Path | Purpose |
-|---|---|
-| [src/main.rs](../src/main.rs) and [controls.rs](../src/controls.rs) | CLI parsing, supported values and names |
-| [src/mac.rs](../src/mac.rs) | Apple silicon IOKit calls, service selection, locking and signal handling |
-| [src/protocol.rs](../src/protocol.rs) and [protocol/](../src/protocol/) | DisplayPort sideband, DDC/CI, capabilities and simulated dock tests |
+`wd25-ddc` sends DDC/CI requests through the WD25’s DisplayPort branch using private IOKit functions. This page describes what the CLI checks before and after each operation. For commands, see [the user guide](../README.md#check-the-connection).
 
 ## Hardware support
 
-The helper checks for the required IOKit functions and devices at runtime. It has no macOS version or Mac model allowlist. Hardware and firmware revisions of the WD25's Synaptics VMM8431 can vary between runs. The controller identity, required capability and U4025QW EDID checks still apply.
+Use a native Apple silicon build. The [hardware tests](hardware-tests.md) used an M4 Max running macOS 27.0.1. Other Macs, OS releases and dock firmware need a local check. Private IOKit functions can change even when their names stay the same.
 
-The same Dell can report different product codes across inputs and picture-by-picture layouts. For example, a direct Thunderbolt connection reported DEL4308. The helper accepts a new code when the local EDID has a valid base-block checksum, the Dell vendor ID and a monitor name descriptor identifying `DELL U4025QW`. If the name is absent, only previously observed codes are accepted (DEL4308, DEL4310, DEL4312–DEL4316 and DEL4318). An explicit conflicting model name is rejected.
+**Check `wd25-ddc --version` before contacting the monitor.** Upgrade 0.2.0 first. That build could briefly blank the Dell during a read. After updating or moving the dock, [check the connection](../README.md#check-the-connection). Even `status` sends packets over the display link.
 
-The transport uses private IOKit functions. Apple could change their signatures or behavior even if their names stay the same. The physical test machine was an M4 Max on macOS 27.0.1. Other Apple silicon Macs and system versions need a local check. After an update or moving the dock, run `wd25-ddc status` first. It checks the connection and reads the selected input without changing monitor settings.
+### How the CLI identifies the hardware
 
-**Use 0.2.1 or later on this dock.** Version 0.2.0 could briefly blank the Dell during a simple read. Check the installed version with `wd25-ddc --version` before running hardware commands. Version 0.2.1 leaves the dock’s display mode alone.
+The CLI checks the required IOKit functions and devices at runtime. It accepts different hardware and firmware revisions of the WD25’s Synaptics VMM8431 controller. It requires the controller identity and MST capability, and the revision must stay stable during a command.
+
+The monitor’s identification data (EDID) can change with the input or [picture-by-picture layout](hardware-tests.md#individual-hardware-tests-on-2026-12-14). The CLI verifies the Dell vendor ID, then checks the monitor name if a complete base block is available.
+
+| Name in the local EDID | Product code rule |
+|---|---|
+| `DELL U4025QW` | Require a valid base-block checksum. Accept new and known product codes. |
+| Absent or incomplete base block | Accept only DEL4308, DEL4310, DEL4312 through DEL4316 or DEL4318. |
+| Another model | Reject the display, even if the code is familiar. |
 
 ## Transport and safeguards
 
@@ -25,7 +27,15 @@ The transport uses private IOKit functions. Apple could change their signatures 
 3. Use LINK_ADDRESS to locate the sole connected output, then read its 12-byte EDID prefix over remote I²C. Require the downstream Dell vendor and product code to match the validated local EDID before sending VCP commands. Validate sequence numbers, fragment checksums, port acknowledgements and DDC checksums.
 4. Check MSTM_CTRL before each request. After success or failure, verify the branch, control register and idle flags through the original handle. If the mode changes externally, fail without trying to change it back. Defer ordinary termination signals through verification.
 
-The Rust CLI runs on demand without a firmware update, login agent, keyboard listener, relay or privileged installation. The dock's ability to forward these messages does not establish why ordinary macOS DDC fails.
+These checks protect the link during a transaction. They cannot prevent an interruption caused by disconnection, forced termination or driver failure.
+
+## Source layout
+
+| Path | Purpose |
+|---|---|
+| [src/main.rs](../src/main.rs) and [controls.rs](../src/controls.rs) | CLI parsing, supported values and names |
+| [src/mac.rs](../src/mac.rs) | Apple silicon IOKit calls, service selection, locking and signal handling |
+| [src/protocol.rs](../src/protocol.rs) and [protocol/](../src/protocol/) | DisplayPort sideband, DDC/CI, capabilities and simulated dock tests |
 
 ## References
 

@@ -17,7 +17,9 @@ If a Mac with its lid closed needs a keypress to restore video on DisplayPort, c
 
 ## 2. Set up each connection
 
-**WD25 Mac** — Install [stable Rust](https://rustup.rs/) with Cargo, then build and check the version. You can do this before docking.
+### WD25 Mac
+
+Install [stable Rust](https://rustup.rs/) with Cargo, then build and check the version. You can do this before docking.
 
 ```sh
 cargo install --locked --path ./wd25-ddc --root "$HOME/.local"
@@ -33,9 +35,13 @@ With the dock connected and DisplayPort selected, check the detected hardware an
 "$HOME/.local/bin/wd25-ddc" get brightness
 ```
 
-**Direct Thunderbolt Mac** — Install [BetterDisplay](https://betterdisplay.pro/) in `/Applications`. Enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control**. If the Macs trade places, set up both tools on both Macs.
+### Direct Thunderbolt Mac
 
-**Sharing the Dell** — If you use BetterDisplay, disable dimming and screen-off on lock or screen saver for the Dell on **each Mac**. A Mac can still see the Dell as its main display while you use the other input. Preview the [BetterDisplay setup](setup/docs/betterdisplay.md#automatic-setup) for the current connection. The WD25 preview also includes hardware sliders and input buttons.
+Install [BetterDisplay](https://betterdisplay.pro/) in `/Applications`. Enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control**. If the Macs trade places, set up both tools on both Macs.
+
+### Prevent dimming when the other Mac locks
+
+If you use BetterDisplay, disable dimming and screen-off on lock or screen saver for the Dell on **each Mac**. A Mac can still see the Dell as its main display while you use the other input. Preview the [BetterDisplay setup](setup/docs/betterdisplay.md#automatic-setup) for the current connection. The WD25 preview also includes hardware sliders and input buttons.
 
 | Connection | Preview from the repository root |
 |---|---|
@@ -44,27 +50,37 @@ With the dock connected and DisplayPort selected, check the detected hardware an
 
 ## 3. Install a shortcut on both Macs
 
-On **each Mac**, install the [shared switching script](setup/README.md#install-the-shared-script). The installer leaves customized copies alone and never switches the monitor. Use one shortcut handler per Mac. If moving from Apple Shortcuts to ChordRunner, remove the old key binding so a single press cannot launch both.
+On each Mac, preview the [shared switching script](setup/README.md#install-the-shared-script).
 
 ```sh
-./setup/install-switch.sh --apply
+./setup/install-switch.sh --dry-run
 ```
 
-Connect the USB Magic Keyboard to the Mac you’re setting up. Check that ChordRunner can see the supported model before installing.
+If the destination looks right, run `./setup/install-switch.sh --apply`. It installs `~/.local/bin/switch-dell-input` without switching inputs. It leaves customized copies alone.
+
+**Choose one trigger per Mac.** Remove any duplicate key binding before testing. You can use different triggers on the two Macs.
+
+| What you need | Trigger |
+|---|---|
+| Switching while unlocked with any keyboard | [Apple Shortcuts](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions). After setup, go to step 4. |
+| Switching while signed in and locked, or a dedicated script shortcut | [ChordRunner](#set-up-chordrunner) with a supported USB Magic Keyboard and macOS 14 or later |
+
+### Set up ChordRunner
+
+Connect the USB Magic Keyboard to the Mac you’re configuring. Check that the model is supported before installing.
 
 ```sh
 ./chordrunner/bin/chordrunner check
 ```
 
-For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) and continue to step 4.
+1. [Build and install locally](chordrunner/LOCAL_INSTALLER.md). Keep the installer and matching remover on that Mac. For an existing installation, see [Updates](chordrunner/README.md#updates).
+2. [Allow background activity and Input Monitoring](chordrunner/README.md#permissions). The helper detects the keys and a separate agent runs the script as you.
+3. Record **⌃⌥⌘J** or another unused shortcut. [Test with `/usr/bin/true`](chordrunner/README.md#test-the-shortcut) while unlocked. If you want locked switching, start a fresh test and verify a locked press too. Preserve any existing binding before testing.
+4. Once the test passes, select `~/.local/bin/switch-dell-input` in **Script Shortcut** and click **Save**. Wait for **Listening**. Saving leaves the current input unchanged.
 
-ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. If you allow locked access, **anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates).
+**Locked access lets anyone at the keyboard run the script as you while signed in and locked.** Test approval does not transfer to the real script. To enable locked switching, [review and approve the installed script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac that needs it.
 
-Follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md) separately on each Mac. Keep each local package pair on the Mac that built it. Return to the repository root before continuing below.
-
-Follow the [permission prompts](chordrunner/README.md#permissions) for background activity and Input Monitoring. Record **⌃⌥⌘J** or another unused shortcut. Click **Use Test Script** and [test the shortcut](chordrunner/README.md#test-the-shortcut) both unlocked and locked before binding it to the monitor switch.
-
-Once both Macs pass, select `~/.local/bin/switch-dell-input` in **ChordRunner** on each Mac. The test approval does not carry over. For locked switching, [review and approve the installed script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac, or review it and run the command below with `--allow-locked` appended. The plain command preserves any existing approval for the same path. Saving the shortcut leaves the current input unchanged.
+To configure the binding from Terminal instead, run this from the repository root. The [CLI](chordrunner/README.md#from-a-script) preserves approval for the same path and defaults to unlocked use for a new path.
 
 ```sh
 ./chordrunner/bin/chordrunner configure ctrl+opt+cmd+j "$HOME/.local/bin/switch-dell-input"
@@ -72,7 +88,7 @@ Once both Macs pass, select `~/.local/bin/switch-dell-input` in **ChordRunner** 
 
 ## 4. Test the return trip
 
-**Eject shared USB drives first.** Keep both Macs awake and unlocked. Press the configured shortcut once, wait for the keyboard to move, then press it on the receiving Mac to return. Use the Dell joystick’s **Input Source** menu if you lose control. Test one locked Mac at a time only after the unlocked round trip works.
+**Eject shared USB drives first.** Keep the joystick and power button within reach. With both Macs awake and unlocked, press the shortcut once. Wait for the picture and keyboard to move. Press the shortcut on the receiving Mac to return and check both again. If you lose control, use the Dell joystick’s **Input Source** menu. Test one locked Mac at a time only after the unlocked round trip works.
 
 The [hardware test](chordrunner/README.md#hardware-test) covered a harmless locked ChordRunner trigger on one Mac. The Dell switch script was configured afterward. A locked round trip with ChordRunner on two Macs still needs verification.
 
