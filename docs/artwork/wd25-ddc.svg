@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" width="640" height="320">
+  <title>wd25-ddc — brightness controls on an ultrawide display</title>
+  <defs>
+    <radialGradient id="sky" cy="62%" r="66%">
+      <stop stop-color="#35e6ce"/><stop offset=".48" stop-color="#087781"/>
+      <stop offset=".76" stop-color="#123652"/><stop offset="1" stop-color="#101d35"/>
+    </radialGradient>
+    <linearGradient id="metal">
+      <stop stop-color="#b0c5dc"/><stop offset=".24" stop-color="#efffff"/>
+      <stop offset=".56" stop-color="#9baccc"/><stop offset="1" stop-color="#52618c"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".82" y2="1">
+      <stop stop-color="#1577a4"/><stop offset=".46" stop-color="#35f1d8"/>
+      <stop offset=".82" stop-color="#dbffd4"/><stop offset="1" stop-color="#b5ffe8"/>
+    </linearGradient>
+    <linearGradient id="wave" x2=".77" y2="1">
+      <stop stop-color="#2266a4"/><stop offset=".45" stop-color="#0cb0b8"/><stop offset="1" stop-color="#46f7d7"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#60ffe4" stop-opacity=".8"/><stop offset="1" stop-color="#12cdc6" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7" fill="#bcfffc"/>
+    <clipPath id="glass">
+      <path d="M54 32q0-4 5-4 101 8 202 0 5 0 5 4v74q0 4-5 4-101 8-202 0-5 0-5-4Z"/>
+    </clipPath>
+  </defs>
+  <rect width="320" height="160" rx="15" fill="url(#sky)"/>
+  <g stroke="#93ffea" fill="none" opacity=".17">
+    <circle cx="160" cy="80" r="77"/><circle cx="160" cy="80" r="92"/><circle cx="160" cy="80" r="107"/>
+  </g>
+  <ellipse cx="160" cy="138" rx="139" ry="21" fill="url(#pool)"/>
+  <ellipse cx="160" cy="141" rx="59" ry="4" fill="#112247" opacity=".75"/>
+  <use href="#star" x="29" y="93"/><use href="#star" x="293" y="47"/>
+  <path d="M35 36h1m249 70h1M75 132h1m167-2h1M115 15h1" stroke="#a1f6f4" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M149 100h22l2 33h-26Z" fill="url(#metal)"/>
+  <path d="M149 112h22v12h-22Z" fill="#253960" opacity=".65"/>
+  <path d="M128 132h64l19 6v3H109v-3Z" fill="url(#metal)"/>
+  <path d="M110 138h100" stroke="#dfffff"/>
+  <path d="M49 31q0-9 10-9 101 8 202 0 10 0 10 9v78q0 8-10 8-101 8-202 0-10 0-10-8Z" stroke="#9ee6ec" stroke-width="1.7" fill="#0b1830"/>
+  <g clip-path="url(#glass)">
+    <rect x="54" y="27" width="212" height="88" fill="url(#screen)"/>
+    <path d="M52 32q42 6 75 49t80-2 67-38v84H52" fill="#0da1ae"/>
+    <path d="M49 58c49-15 65 71 118 31s68-55 108-53v89H49Z" fill="url(#wave)"/>
+    <path d="M45 77c45-22 69 33 118 28s66-43 109-40v61H45Z" fill="#117794"/>
+    <path d="M48 95c39-23 75 23 120 19s74-33 108-29v42H48Z" fill="#113768"/>
+    <rect x="93" y="55" width="134" height="34" rx="17" fill="#071f37" fill-opacity=".86" stroke="#ccfff5" stroke-opacity=".8"/>
+    <g fill="none" stroke="#edfffb" stroke-width="2" stroke-linecap="round">
+      <circle cx="112" cy="72" r="4.7"/>
+      <path d="M112 62v2m0 16v2m-10-10h2m16 0h2m-17-7 1.5 1.5m11 11L119 79m-14 0 1.5-1.5m11-11L119 65"/>
+      <path d="M133 72h75" stroke-width="5" opacity=".3"/>
+      <path d="M133 72h51" stroke-width="5" stroke="#4bffdf"/>
+    </g>
+    <circle cx="184" cy="72" r="6" fill="#f6fffa"/>
+  </g>
+  <path d="M153 117h14" stroke="#b0cdde" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

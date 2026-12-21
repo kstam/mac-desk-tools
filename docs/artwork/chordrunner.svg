@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" width="640" height="320">
+  <title>ChordRunner — a Command key with the script play symbol</title>
+  <defs>
+    <radialGradient id="sky" cy="64%" r="64%">
+      <stop stop-color="#4b8bff"/><stop offset=".45" stop-color="#4149bd"/>
+      <stop offset=".75" stop-color="#282560"/><stop offset="1" stop-color="#121431"/>
+    </radialGradient>
+    <linearGradient id="key" x1=".1" y1="0" x2=".7" y2="1">
+      <stop stop-color="#75ecff"/><stop offset=".44" stop-color="#168eff"/>
+      <stop offset=".85" stop-color="#354ce7"/><stop offset="1" stop-color="#3927b8"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#4e59ff"/><stop offset=".12" stop-color="#a1f9ff"/>
+      <stop offset=".25" stop-color="#5277ff"/><stop offset=".72" stop-color="#3237a1"/>
+      <stop offset=".95" stop-color="#9382ff"/><stop offset="1" stop-color="#4975ff"/>
+    </linearGradient>
+    <linearGradient id="front" x2="0" y2="1">
+      <stop stop-color="#090d5c"/><stop offset="1" stop-color="#5032c8"/>
+    </linearGradient>
+    <linearGradient id="wire">
+      <stop stop-color="#45dfff" stop-opacity=".1"/><stop offset=".57" stop-color="#91baff"/><stop offset="1" stop-color="#ecf7ff"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#98caff"/><stop offset="1" stop-color="#3878ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="traces" fill="none" stroke="url(#wire)" stroke-width="1.7">
+      <path d="M0 75h49l24-24h56M0 87h134M0 100h63l23 21h41M29 30h37l11 11h37"/>
+      <g fill="#a8eeff" stroke="none">
+        <circle cx="49" cy="75" r="3.2"/><circle cx="63" cy="100" r="3.2"/>
+        <circle cx="83" cy="87" r="3"/><circle cx="29" cy="30" r="2.5"/>
+      </g>
+    </g>
+    <path id="star" d="M0-8Q1-1 7 0Q1 1 0 8Q-1 1-7 0Q-1-1 0-8" fill="#ccf5ff"/>
+  </defs>
+  <rect width="320" height="160" rx="15" fill="url(#sky)"/>
+  <g stroke="#a3bfff" fill="none" opacity=".17">
+    <circle cx="160" cy="80" r="73"/><circle cx="160" cy="80" r="88"/><circle cx="160" cy="80" r="103"/>
+  </g>
+  <use href="#traces"/><use href="#traces" transform="translate(320 0) scale(-1 1)"/>
+  <ellipse cx="160" cy="134" rx="107" ry="24" fill="url(#pool)"/>
+  <ellipse cx="160" cy="137" rx="63" ry="7" fill="#12124c" opacity=".64"/>
+  <use href="#star" x="87" y="26"/><use href="#star" x="240" y="111"/>
+  <path d="M38 48h1m32 82h1m215-84h1m-60-27h1m49 106h1" stroke="#baf2ff" stroke-width="3" stroke-linecap="round"/>
+  <path d="M108 36q3-13 18-13h68q15 0 18 13l11 69v12q0 15-18 15h-90q-18 0-18-15v-12Z" fill="url(#rim)" stroke="#9bc3ff" stroke-width="1.5"/>
+  <rect x="100" y="92" width="120" height="37" rx="14" fill="url(#front)"/>
+  <path d="M109 34q3-14 18-14h66q15 0 18 14l8 61q2 17-16 17h-86q-18 0-16-17Z" fill="url(#key)" stroke="#a9e6ff" stroke-width="2"/>
+  <path d="M114 37q1-12 15-12h62q13 0 15 11" stroke="#fff" opacity=".55" stroke-width="2" fill="none"/>
+  <path d="M145 50h-8a8 8 0 1 1 8-8v46a8 8 0 1 1-8-8h46a8 8 0 1 1-8 8V42a8 8 0 1 1 8 8Z" stroke="#f7fbff" stroke-width="6.5" fill="none"/>
+  <path d="m156 59 10 6-10 6Z" fill="white" stroke="white" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M149 121h22" stroke="#81faff" stroke-width="3" stroke-linecap="round"/>
+</svg>

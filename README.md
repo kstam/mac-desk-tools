@@ -1,6 +1,23 @@
 # Mac Desk Tools
 
-Share a Dell U4025QW between two Macs, control the monitor through a WD25 dock, or turn Caps Lock into a Hyper Key. Install just the tools you need.
+Switch a Dell U4025QW between two Macs with one shortcut, or use each tool on its own.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33.33%">
+      <a href="wd25-awake/README.md"><img src="docs/artwork/wd25-awake.svg" alt=""><br><strong>WD25&nbsp;Awake</strong></a><br>
+      Keep your MacBook awake on dock power, even with the lid closed.
+    </td>
+    <td align="center" valign="top" width="33.33%">
+      <a href="chordrunner/README.md"><img src="docs/artwork/chordrunner.svg" alt=""><br><strong>ChordRunner</strong></a><br>
+      Run a script with a shortcut or turn Caps Lock into a <a href="chordrunner/README.md#hyper-key">Hyper&nbsp;Key</a>.
+    </td>
+    <td align="center" valign="top" width="33.33%">
+      <a href="wd25-ddc/README.md"><img src="docs/artwork/wd25-ddc.svg" alt=""><br><strong>wd25-ddc</strong></a><br>
+      Control your Dell from Terminal or add sliders to <a href="setup/docs/betterdisplay.md">BetterDisplay</a>.
+    </td>
+  </tr>
+</table>
 
 **[Set up two Macs with one monitor →](SETUP.md)**
 
@@ -18,16 +35,6 @@ The Dell’s built-in KVM handles USB switching. Plug shared devices into the mo
 Use [Apple Shortcuts](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessions) while unlocked, or [ChordRunner](chordrunner/README.md) with a supported USB Magic Keyboard. To switch while locked, [approve the script](chordrunner/README.md#allow-while-mac-is-locked) on each Mac. Anyone at the keyboard can then trigger it while you’re signed in and locked.
 
 **Eject shared USB drives before switching.** Test both directions with both Macs unlocked first. If you lose control, use the Dell’s joystick to select the input. [Testing and recovery →](setup/docs/shortcuts.md#test-and-recover)
-
-## Pick a tool
-
-| I want to… | Start here |
-| --- | --- |
-| Change brightness, volume or input through the dock | [wd25-ddc](wd25-ddc/README.md) sends DDC/CI commands through the WD25 on Apple silicon. It runs on demand. |
-| Add hardware sliders or stop the other Mac from dimming the display when it locks | [BetterDisplay setup](setup/docs/betterdisplay.md) configures lock behavior on either connection and adds hardware controls on the WD25 side. |
-| Switch back to a closed MacBook without pressing keys to wake it | [WD25 Awake](wd25-awake/README.md) disables system sleep for all users while exactly one WD25 and AC power are connected. It leaves screen locking unchanged. |
-| Run a script with a keyboard shortcut | [ChordRunner · Script Shortcut](chordrunner/README.md) runs a trusted executable as you when you press a shortcut on a supported USB Magic Keyboard. |
-| Use Caps Lock or a modifier on either side of the keyboard as ⌃⌥⌘⇧ | [ChordRunner · Hyper Key](chordrunner/README.md#hyper-key) works on built-in and external keyboards. It pauses while locked or during Secure Input. |
 
 **Just here for ChordRunner?** Neither feature requires Dell hardware. [Build and install locally](chordrunner/LOCAL_INSTALLER.md) without an Apple Developer account, or [install from a signed disk image](chordrunner/README.md#from-a-disk-image).
 

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" width="640" height="320">
+  <title>WD25 Awake — sunrise over a closed MacBook</title>
+  <defs>
+    <radialGradient id="sky" cy="65%" r="69%">
+      <stop stop-color="#ff7945"/><stop offset=".43" stop-color="#9c4055"/>
+      <stop offset=".74" stop-color="#402641"/><stop offset="1" stop-color="#18172f"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffcd2"/><stop offset=".53" stop-color="#ffce63"/><stop offset="1" stop-color="#ff7553"/>
+    </linearGradient>
+    <linearGradient id="lid" x2=".3" y2="1">
+      <stop stop-color="#fff6ce"/><stop offset=".28" stop-color="#ffbf98"/>
+      <stop offset=".67" stop-color="#ae8499"/><stop offset="1" stop-color="#776892"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#62597c"/><stop offset=".05" stop-color="#c8b6cf"/><stop offset=".27" stop-color="#fce1dc"/>
+      <stop offset=".57" stop-color="#afa3bc"/><stop offset=".94" stop-color="#6c5e84"/><stop offset="1" stop-color="#fdbba7"/>
+    </linearGradient>
+    <radialGradient id="floor">
+      <stop stop-color="#ffc886" stop-opacity=".7"/><stop offset="1" stop-color="#f75e51" stop-opacity="0"/>
+    </radialGradient>
+    <path id="ray" d="M160 11v8" stroke="#ffdfab" stroke-width="2" stroke-linecap="round"/>
+    <path id="star" d="M0-6Q.6-.6 5 0Q.6.6 0 6Q-.6.6-5 0Q-.6-.6 0-6" fill="#fff2ce"/>
+  </defs>
+  <rect width="320" height="160" rx="15" fill="url(#sky)"/>
+  <g fill="none" stroke="#ffbb8a" opacity=".19">
+    <circle cx="160" cy="76" r="75"/><circle cx="160" cy="76" r="89"/><circle cx="160" cy="76" r="103"/>
+  </g>
+  <use href="#star" x="46" y="51"/><use href="#star" x="249" y="34"/>
+  <path d="M73 28h1m197 43h1M98 58h1m-75 21h1m257-56h1" stroke="#ffdaaa" stroke-width="2.6" stroke-linecap="round"/>
+  <g transform="translate(0 5)">
+    <circle cx="160" cy="76" r="48" fill="url(#sun)"/>
+    <use href="#ray"/>
+    <use href="#ray" transform="rotate(22.5 160 76)"/><use href="#ray" transform="rotate(-22.5 160 76)"/>
+    <use href="#ray" transform="rotate(45 160 76)"/><use href="#ray" transform="rotate(-45 160 76)"/>
+    <use href="#ray" transform="rotate(67.5 160 76)"/><use href="#ray" transform="rotate(-67.5 160 76)"/>
+  </g>
+  <path d="M0 88q50-28 104 1t131-2q53-20 85-9v59H0" fill="#fc8269" opacity=".44"/>
+  <path d="M0 83q38-7 78 13t133-1q66-25 109 3v44H0" fill="#773654"/>
+  <path d="M0 104q55-12 115 3t114-2q51-18 91-6v46q0 15-15 15H15q-15 0-15-15Z" fill="#221b37"/>
+  <ellipse cx="160" cy="128" rx="159" ry="32" fill="url(#floor)"/>
+  <ellipse cx="160" cy="129" rx="111" ry="8" fill="#150e2c" opacity=".85"/>
+  <path d="M245 107h22c19 0 21 16 5 18l-6 1c-14 3-8 15 8 15h46" fill="none" stroke="#ffb079" stroke-width="3.5"/>
+  <rect x="234" y="103" width="27" height="8" rx="3" fill="#ffdcc0"/>
+  <path d="M53 111h214v7q0 10-16 10H69q-16 0-16-10Z" fill="url(#edge)"/>
+  <path d="M53 111h214v4q-1 4-13 4H66q-12 0-13-4Z" fill="#312643"/>
+  <path d="M96 78q3-2 12-2h104q9 0 12 2l42 31q5 6-9 6H63q-14 0-9-6Z" fill="url(#lid)" stroke="url(#sun)" stroke-width="1.7"/>
+  <path d="M141 119h38q-1 4-6 4h-26q-5 0-6-4" fill="#5f526c"/>
+  <path d="m166 84-18 10h12l-6 8 21-12h-13Z" fill="#fff2bf"/>
+  <path d="M246 123h7" stroke="#ffefb0" stroke-width="2" stroke-linecap="round"/>
+</svg>
