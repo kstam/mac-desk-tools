@@ -26,7 +26,7 @@ cargo install --locked --path ./wd25-ddc --root "$HOME/.local"
 
 Expect **0.2.3** from this checkout. **Upgrade 0.2.0 before sending any monitor command.** That release could briefly blank the screen during a read. If Homebrew’s `rustup` is outside your PATH, run `export PATH="$(brew --prefix rustup)/bin:$PATH"` first.
 
-With the dock connected and DisplayPort selected, check the detected hardware and brightness. These commands leave monitor settings unchanged.
+With the dock connected and DisplayPort selected, check the detected hardware and brightness. Even these reads send requests over the display link and may disrupt the picture. Keep the monitor’s joystick accessible for recovery.
 
 ```sh
 "$HOME/.local/bin/wd25-ddc" status
@@ -60,7 +60,7 @@ For other keyboards, use [Apple Shortcuts while unlocked](setup/docs/shortcuts.m
 
 ChordRunner requires macOS 14 or later and uses a system helper with Input Monitoring. A separate agent runs the script as you. If you allow locked access, **anyone at the keyboard can trigger it while you’re signed in and locked.** Review [how it works](chordrunner/README.md#scope) before granting access. For an existing installation, see [updates](chordrunner/README.md#updates).
 
-If building from this checkout, follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md) separately on each Mac. Keep each local package pair on the Mac that built it. If you already have a signed release DMG, follow the [disk image instructions](chordrunner/README.md#from-a-disk-image). Return to the repository root before continuing below.
+Follow the [local installer runbook](chordrunner/LOCAL_INSTALLER.md) separately on each Mac. Keep each local package pair on the Mac that built it. Return to the repository root before continuing below.
 
 Follow the [permission prompts](chordrunner/README.md#permissions) for background activity and Input Monitoring. Record **⌃⌥⌘J** or another unused shortcut. Click **Use Test Script** and [test the shortcut](chordrunner/README.md#test-the-shortcut) both unlocked and locked before binding it to the monitor switch.
 

@@ -2,6 +2,8 @@
 
 A command-line tool for controlling a Dell U4025QW through a Dell Pro Dock WD25 on Apple silicon. It sends DDC/CI commands over DisplayPort sideband using macOS IOKit. It runs on demand in your login account. No kernel extension, background service or keyboard software is required.
 
+**Experimental transport.** The CLI uses private macOS IOKit APIs that can change after a macOS update. Even reads send requests over the display link and can disrupt the picture. Check the [hardware requirements and limits](docs/transport.md#hardware-support) and keep the monitor joystick accessible for recovery.
+
 ## Install
 
 Use a native Apple silicon terminal, Xcode Command Line Tools (`xcode-select --install`) and [stable Rust](https://rustup.rs/). Run the commands in this guide **from the directory containing `Cargo.toml`**. You can install before connecting the dock.

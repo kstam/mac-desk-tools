@@ -6,31 +6,15 @@ ChordRunner has two independent features. **Script Shortcut** runs one executabl
 
 ## Install
 
-Use macOS 14 or later. The package workflow needs an administrator to approve installation. On a managed Mac, check that your organization permits the software, privileged helper and Input Monitoring. If a security product blocks setup, stop and share its alert with your administrator.
+Build ChordRunner from this checkout on macOS 14 or later. The package workflow needs an administrator to approve installation. On a managed Mac, check that your organization permits the software, privileged helper and Input Monitoring. If a security product blocks setup, stop and share its alert with your administrator.
 
 | Goal | Where to start |
 | --- | --- |
 | Install or update on this Mac from a checkout | [Local installer runbook](LOCAL_INSTALLER.md) · No Apple Account needed. Covers first setup and existing keys. |
 | Compile and run tests only | [From source](#from-source) · No signing setup or hardware needed. |
-| Install an existing signed release | [From a disk image](#from-a-disk-image) · Use the DMG and its checksum. |
 | Build packages for distribution | [Create a signed disk image](#create-a-signed-disk-image) · Requires Developer ID and notarization. |
 
 Run commands in this guide from `chordrunner/` unless a step specifies the repository root.
-
-### From a disk image
-
-These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/mac-desk-tools/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
-
-1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.7.0-33-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
-2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
-3. Open **ChordRunner** from **Applications**. For [Hyper Key](#hyper-key) alone, select its tab. For Script Shortcut, click **Continue** on first use and follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**. The [Dell switch script](../setup/README.md) is separate.
-4. Eject the image. The app keeps its matching uninstaller on this Mac. You can also keep the DMG as a backup.
-
-The destination Mac needs no Xcode, Python, Apple Account or signing key. For configuration and status, use the bundled command in place of `./bin/chordrunner`.
-
-```sh
-/Applications/ChordRunner.app/Contents/Resources/chordrunner status
-```
 
 ### From source
 
@@ -251,7 +235,22 @@ export CHORDRUNNER_INSTALLER_IDENTITY="INSTALLER_CERTIFICATE_FINGERPRINT"
 
 For signed packages only, run `./bin/chordrunner install` or `./bin/chordrunner update` from `chordrunner/` with both identities set. These commands open macOS Installer. Complete installation there and reopen the app from Applications.
 
-The disk image script builds for the current architecture. It verifies the signatures, package payload, installer hooks and removal package, then mounts the image read-only and compares both packages. Output goes to `build/`. Signing alone does not notarize software. Before distribution, follow [Apple’s notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and regenerate the checksum after stapling, since stapling changes the DMG.
+The disk image script builds for the current architecture. It verifies the signatures, package payload, installer hooks and removal package, then mounts the image read-only and compares both packages. Output goes to `build/`. Before distributing the DMG, follow [Apple’s notarization process](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), staple the ticket and regenerate the SHA-256 checksum. Distribute the final image with its matching checksum.
+
+### From a disk image
+
+These instructions apply to a Developer ID-signed, notarized disk image containing **Install ChordRunner.pkg** and **Remove ChordRunner.pkg**. See [Updates](#updates) before changing versions.
+
+1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c` with the matching `.dmg.sha256` filename and check for `OK`.
+2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.
+3. Open **ChordRunner** from **Applications**. For [Hyper Key](#hyper-key) alone, select its tab. For Script Shortcut, click **Continue** on first use and follow [Permissions](#permissions). Choose your shortcut and script, click **Save**, and check for **Listening**.
+4. Eject the image. The installer keeps the matching uninstaller on this Mac. You can also keep the DMG as a backup.
+
+The destination Mac needs no Xcode, Python, Apple Account or signing key. For configuration and status, use the bundled command in place of `./bin/chordrunner`.
+
+```sh
+/Applications/ChordRunner.app/Contents/Resources/chordrunner status
+```
 
 ## Hardware test
 

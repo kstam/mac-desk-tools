@@ -36,9 +36,17 @@ Use [Apple Shortcuts](setup/docs/shortcuts.md#apple-shortcuts-for-unlocked-sessi
 
 **Eject shared USB drives before switching.** Test both directions with both Macs unlocked first. If you lose control, use the Dell’s joystick to select the input. [Testing and recovery →](setup/docs/shortcuts.md#test-and-recover)
 
-**Just here for ChordRunner?** Neither feature requires Dell hardware. [Build and install locally](chordrunner/LOCAL_INSTALLER.md) without an Apple Developer account, or [install from a signed disk image](chordrunner/README.md#from-a-disk-image).
+**Just here for ChordRunner?** You can [build and install it locally](chordrunner/LOCAL_INSTALLER.md) without Dell hardware or an Apple Developer account.
+
+## Compatibility and risks
+
+The experimental `wd25-ddc` transport requires Apple silicon, a Dell WD25 dock and a Dell U4025QW connected over DisplayPort. It uses private macOS IOKit APIs whose behavior can change after an update. Mac models, macOS versions and dock firmware beyond the [documented hardware tests](wd25-ddc/docs/hardware-tests.md) are unverified. Even a read sends requests over the display link and can disrupt the picture. Keep the monitor’s joystick accessible for recovery.
+
+ChordRunner and WD25 Awake require macOS 14 or later. ChordRunner’s Script Shortcut requires a supported USB Magic Keyboard and a signed-in session. WD25 Awake targets Apple silicon MacBooks and requires the WD25 and AC power to disable system sleep. Local installation of either utility needs administrator approval and may be blocked by managed-Mac policy. See the component guides above for details.
 
 ## Get the source
+
+Build the tools you need from this checkout.
 
 Install Xcode Command Line Tools with `xcode-select --install` if needed. Only the Rust CLI and the full repository checks require [Rust](https://rustup.rs/).
 
@@ -47,17 +55,7 @@ git clone https://github.com/kstam/mac-desk-tools.git
 cd mac-desk-tools
 ```
 
-Follow the [two-Mac guide](SETUP.md) or the individual tool’s README. You can build and test ChordRunner alone with `./chordrunner/build.sh`.
-
-### Update an existing clone
-
-If you cloned this repository under its original name, keep your checkout and point `origin` at the new URL. For HTTPS, run the following from the repository root.
-
-```sh
-git remote set-url origin https://github.com/kstam/mac-desk-tools.git
-```
-
-For SSH, use `git@github.com:kstam/mac-desk-tools.git`. The Rust CLI and its directory are still named `wd25-ddc`. Existing scripts and BetterDisplay controls need no changes.
+Follow the [two-Mac guide](SETUP.md) or the individual tool’s README to build and install it. You can build and test ChordRunner alone with `./chordrunner/build.sh`.
 
 ## Check the repository
 
@@ -69,3 +67,7 @@ cargo fetch --locked --manifest-path wd25-ddc/Cargo.toml
 ```
 
 The suite simulates the dock, builds and verifies both macOS utilities, and tests the setup scripts with disposable preferences and executables. It leaves live services and display settings alone.
+
+## Project information
+
+[MIT License](LICENSE) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md)
