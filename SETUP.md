@@ -35,6 +35,13 @@ With the dock connected and DisplayPort selected, check the detected hardware an
 
 **Direct Thunderbolt Mac** — Install [BetterDisplay](https://betterdisplay.pro/) in `/Applications`. Enable **Settings → Displays → DELL U4025QW → Device Control → DDC Control**. If the Macs trade places, set up both tools on both Macs.
 
+**Sharing the Dell** — If you use BetterDisplay, disable dimming and screen-off on lock or screen saver for the Dell on **each Mac**. A Mac can still see the Dell as its main display while you use the other input. Preview the [BetterDisplay setup](setup/docs/betterdisplay.md#automatic-setup) for the current connection. The WD25 preview also includes hardware sliders and input buttons.
+
+| Connection | Preview from the repository root |
+|---|---|
+| WD25 DisplayPort | `./setup/betterdisplay.sh --dry-run` |
+| Direct Thunderbolt | `./setup/betterdisplay.sh --thunderbolt --dry-run` |
+
 ## 3. Install a shortcut on both Macs
 
 On **each Mac**, install the [shared switching script](setup/README.md#install-the-shared-script). The installer leaves customized copies alone and never switches the monitor. Use one shortcut handler per Mac. If moving from Apple Shortcuts to ChordRunner, remove the old key binding so a single press cannot launch both.
@@ -73,4 +80,4 @@ The [hardware test](chordrunner/README.md#hardware-test) covered a harmless lock
 
 - If the picture or keyboard stays on the wrong Mac, see [switching and recovery](setup/docs/shortcuts.md#test-and-recover).
 - To customize the key combination or executable, open **ChordRunner** or use its [CLI](chordrunner/README.md#from-a-script).
-- To add hardware sliders and input buttons on the docked Mac, follow the [BetterDisplay guide](setup/docs/betterdisplay.md). Both preview and apply require the WD25 connection.
+- To change only the lock settings by hand or undo setup on either connection, see the [BetterDisplay guide](setup/docs/betterdisplay.md).

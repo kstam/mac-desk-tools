@@ -2,43 +2,41 @@
 
 Check the [connection requirements](../README.md#requirements) first. Run commands from the setup directory containing `betterdisplay.sh`.
 
-Use `wd25-ddc` 0.2.1 or later. Version 0.2.0 could briefly blank the screen during a read. Leave polling off.
-
 ## Automatic setup
 
-**Both `--dry-run` and `--apply` require the Mac you're configuring to be connected to the WD25, with the Dell on the dock's DisplayPort output.** Run setup once per Mac you plan to dock. A Mac that always connects directly over Thunderbolt can skip this installer and use native BetterDisplay DDC.
+A Mac can still treat the Dell as its main display while you’re using the other input. Configure the Dell profile on **each Mac** to prevent BetterDisplay from dimming or turning off the shared screen when the Mac locks or starts its screen saver. The script disables those two actions if enabled. It preserves the dim percentage, skip options, keyboard bindings and other displays. It never switches inputs or starts a background service.
 
-**Before docking**, you can install BetterDisplay, install the helper at `~/.local/bin/wd25-ddc` and create the shared keyboard shortcut. Custom controls require BetterDisplay Pro. The installer uses Python 3 from Xcode Command Line Tools and the preference layout observed in BetterDisplay 5.4.1. Check the preview after app updates because these preference keys are internal.
+Open BetterDisplay once with the Dell connected to save a profile. Choose the row for the current cable. Preview is the default. **Review the changes, then quit BetterDisplay before applying.** Keep the connection unchanged and reopen BetterDisplay after verification.
 
-**Once docked**, open BetterDisplay so it saves the docked display profile. Leave the Mac and Dell connected throughout setup. Run the preview from the setup directory.
+| Connection | Preview | Apply | What else changes |
+|---|---|---|---|
+| WD25 with DisplayPort selected | `./betterdisplay.sh --dry-run` | `./betterdisplay.sh --apply` | Installs WD25 controls |
+| Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --dry-run` | `./betterdisplay.sh --thunderbolt --apply` | Nothing else |
 
-```sh
-./betterdisplay.sh --dry-run
-```
+Both modes require one active display path and one saved profile matching the complete Dell EDID. Preview sends no monitor commands and writes no preferences or backups. Zero changes means no apply is needed. If a profile is shared across identities, separate it in BetterDisplay first. The script uses Python from Xcode Command Line Tools and internal preference names from BetterDisplay 5.4.1. Review the preview again after app updates.
 
-The preview is also the default. It checks the helper version, USB dock, active DisplayPort branch and the Dell's full EDID in macOS's IORegistry. It sends no monitor commands and writes no preferences or backups. The EDID must match one saved profile. A direct Thunderbolt connection, multiple active DisplayPort paths or a shared profile will stop setup.
+**WD25** requires the WD25 DisplayPort branch even for preview, BetterDisplay Pro for custom controls and `~/.local/bin/wd25-ddc` version 0.2.1 or later. Version 0.2.0 could briefly blank the screen during a read. Apply initializes new brightness, contrast, volume and sharpness sliders from hardware. It adds **Show WD25**, **Show Thunderbolt** and **Switch Input**, enables Control Integration and disables native DDC, Combined Brightness and software adjustments on this profile. Visible brightness can change on relaunch if software dimming was active. Leave periodic polling off. An existing managed setup can add the lock settings without reinstalling its controls if those are the only new changes.
 
-**If the preview reports zero changes, you're done.** Otherwise review the profile and proposed changes, quit BetterDisplay, keep the cables connected and run the following from the setup directory.
-
-```sh
-./betterdisplay.sh --apply
-```
-
-Reopen BetterDisplay after verification. The installer reads the monitor to initialize new sliders for brightness, contrast, volume and sharpness. It adds **Show WD25**, **Show Thunderbolt** and **Switch Input**. It enables Control Integration and disables native DDC, Combined Brightness and software adjustments on this profile. Visible brightness can change on relaunch if software dimming was active. The script leaves other display profiles and keyboard bindings alone. BetterDisplay remembers the controls for that profile. No background service is installed.
+**Direct Thunderbolt** requires a U4025QW in the Mac’s Thunderbolt device list and an active tunneled DisplayPort connection to the Dell. This mode needs no WD25 helper and sends no monitor commands, even on apply. It leaves native DDC and existing controls alone. For the switching shortcut, check that **Device Control → DDC Control** is enabled on the Dell.
 
 ### Undo automatic setup
 
-You can preview and apply an uninstall while undocked. It uses the saved installation record and BetterDisplay profile.
+Choose the same connection option you used during setup. Undo uses the saved profile and works while disconnected. Quit BetterDisplay before applying and reopen it after verification.
 
-```sh
-./betterdisplay.sh --uninstall --dry-run
-# Quit BetterDisplay before applying.
-./betterdisplay.sh --uninstall --apply
-```
+| Connection | Preview undo | Apply undo |
+|---|---|---|
+| WD25 | `./betterdisplay.sh --uninstall` | `./betterdisplay.sh --uninstall --apply` |
+| Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --uninstall` | `./betterdisplay.sh --thunderbolt --uninstall --apply` |
 
-Reopen BetterDisplay afterward. Uninstall restores only preferences changed by the installer. It leaves an existing matching manual setup alone. If a managed action was edited or another display started using a shared definition, review the conflict before proceeding. The script manages one installation per user and keeps private backups under `~/Library/Application Support/wd25-ddc/betterdisplay/`. These contain app preferences and should stay local.
+Each connection has its own installation record. Undo restores only preferences the script changed and leaves a matching manual setup alone. If you edited a managed action or another display uses a shared definition, review the conflict before proceeding. Private backups under `~/Library/Application Support/wd25-ddc/betterdisplay/` contain app preferences and should stay local.
 
 ## Manual setup
+
+### Lock settings on either connection
+
+To change just the lock behavior without installing controls, select **Settings → Displays → DELL U4025QW** on each Mac. Under **Image Adjustments**, turn off **Dim display brightness on screen saver or lock**. Under **Device Control → Device Control Settings**, turn off **Turn off (non-main) screen on screen saver or lock** if available. Leave the built-in display configured as you prefer.
+
+### WD25 hardware controls
 
 Use this option to configure individual controls. With this Mac on the WD25 and the Dell on DisplayPort, check the hardware brightness.
 

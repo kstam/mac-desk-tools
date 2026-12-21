@@ -24,7 +24,7 @@ For the two-Mac setup, [follow the setup guide](SETUP.md) from this directory. F
 | [wd25-ddc](wd25-ddc/README.md) | Sends DDC/CI commands through the dock over DisplayPort sideband | Control the monitor from the docked Mac |
 | [WD25 Awake](wd25-awake/README.md) | Prevents system sleep while the WD25 and AC power are connected | A closed Mac needs a keypress to get video back after a switch |
 | [ChordRunner](chordrunner/README.md) | Runs a trusted executable on a configurable USB Magic Keyboard shortcut, including during a locked login session | Run a script from a supported USB keyboard or use [Hyper Key](chordrunner/README.md#hyper-key) on built-in and external keyboards |
-| [Setup scripts](setup/README.md) | Install the input switcher and optionally configure BetterDisplay sliders | Switch inputs from either Mac or add controls on the docked Mac |
+| [Setup scripts](setup/README.md) | Install the input switcher and configure BetterDisplay for a shared Dell | Switch inputs, disable lock dimming on either Mac or add controls on the docked Mac |
 
 Each component contains its own source, documentation and tests.
 

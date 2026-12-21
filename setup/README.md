@@ -28,11 +28,12 @@ To remove it, first disable any shortcut that calls it. Remove `~/.local/bin/swi
 
 ## Optional BetterDisplay controls
 
-Use this only on the WD25 connection with DisplayPort selected. Open BetterDisplay once while docked to save a profile. The installer needs Xcode Command Line Tools and BetterDisplay Pro for custom controls.
+On each Mac, open BetterDisplay once with the Dell connected to save its profile. The script uses Python from Xcode Command Line Tools. Choose the preview for the cable you’re using.
 
-```sh
-./betterdisplay.sh --dry-run
-```
+| Connection | Preview | Changes |
+|---|---|---|
+| WD25 DisplayPort | `./betterdisplay.sh --dry-run` | Disable lock dimming and screen-off, install hardware sliders and input buttons through the WD25 helper (BetterDisplay Pro) |
+| Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --dry-run` | Disable lock dimming and screen-off only, preserving native DDC and manual controls |
 
 Review the preview before applying. See [BetterDisplay setup and rollback](docs/betterdisplay.md) for the apply command, profile checks and manual alternatives.
 
