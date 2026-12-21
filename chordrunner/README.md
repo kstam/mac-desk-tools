@@ -19,7 +19,7 @@ Run commands in this guide from `chordrunner/` unless a step specifies the repos
 
 ### From a disk image
 
-These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/wd25-ddc/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
+These steps require a release containing **Install ChordRunner.pkg**. The [1.4 prerelease](https://github.com/kstam/mac-desk-tools/releases/tag/chordrunner-v1.4.0) predates the package installer. See [Updates](#updates) before changing versions.
 
 1. Obtain the DMG for your Mac’s architecture and its matching checksum through an approved channel. In the download directory, run `shasum -a 256 -c ChordRunner-1.7.0-33-arm64.dmg.sha256`, substituting your checksum filename. Check for `OK`.
 2. Sign in to the account that will use the shortcut. Close ChordRunner and stay signed in throughout installation. Open the DMG and double-click **Install ChordRunner.pkg**. Approve macOS Installer. The installer binds the helper to the active console login, even if another administrator authorizes the installation.

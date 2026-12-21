@@ -1,6 +1,6 @@
-# wd25-ddc
+# Mac Desk Tools
 
-Keep the Rust CLI, WD25 Awake, ChordRunner and setup scripts independently usable, each with its own tests and docs. Use the [root README](README.md) for navigation and [SETUP.md](SETUP.md) for the two-Mac workflow. Keep Dell-specific behavior out of ChordRunner.
+Keep the `wd25-ddc` Rust CLI, WD25 Awake, ChordRunner and setup scripts independently usable, each with its own tests and docs. Use the [root README](README.md) for navigation and [SETUP.md](SETUP.md) for the two-Mac workflow. Keep Dell-specific behavior out of ChordRunner.
 
 ## Critical boundaries
 
