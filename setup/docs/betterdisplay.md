@@ -1,23 +1,29 @@
 # Optional BetterDisplay integration
 
-Check the [connection requirements](../README.md#requirements) first. Run commands from the setup directory containing `betterdisplay.sh`.
+A Mac can still dim the Dell when it locks, even while the monitor shows the other computer. Configure the Dell profile on **each Mac**. For lock settings alone, you can [change two options by hand](#lock-settings-on-either-connection). To add sliders through the WD25, use [automatic setup](#automatic-setup) or [configure individual controls](#wd25-hardware-controls).
+
+Check the [connection requirements](../README.md#requirements). Run commands from `setup/` as your login user. The script uses Python from Xcode Command Line Tools and preference names from BetterDisplay 5.4.1. Review the preview again after app updates.
 
 ## Automatic setup
 
-A Mac can still treat the Dell as its main display while you’re using the other input. Configure the Dell profile on **each Mac** to prevent BetterDisplay from dimming or turning off the shared screen when the Mac locks or starts its screen saver. The script disables those two actions if enabled. It preserves the dim percentage, skip options, keyboard bindings and other displays. It never switches inputs or starts a background service.
+Both modes disable dimming and screen-off on lock or screen saver for the Dell. They preserve the dim percentage, skip options, keyboard bindings and other displays. Neither switches inputs or installs a background service.
 
-Open BetterDisplay once with the Dell connected to save a profile. Choose the row for the current cable. Preview is the default. **Review the changes, then quit BetterDisplay before applying.** Keep the connection unchanged and reopen BetterDisplay after verification.
+- **WD25.** Select DisplayPort and connect one WD25. Install [wd25-ddc](../../wd25-ddc/README.md#install) 0.2.1 or newer in `~/.local/bin`. Custom controls require BetterDisplay Pro.
+- **Direct Thunderbolt.** The U4025QW must appear in the Thunderbolt device list with one active tunneled DisplayPort connection. This mode keeps native DDC and manual controls. Check **Device Control → DDC Control** for the [shortcut](shortcuts.md). No WD25 CLI is required.
 
-| Connection | Preview | Apply | What else changes |
-|---|---|---|---|
-| WD25 with DisplayPort selected | `./betterdisplay.sh --dry-run` | `./betterdisplay.sh --apply` | Installs WD25 controls |
-| Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --dry-run` | `./betterdisplay.sh --thunderbolt --apply` | Nothing else |
+On the WD25 profile only, the script enables Control Integration and disables native DDC, Combined Brightness and software adjustments. It adds brightness, contrast, volume and sharpness sliders plus **Show WD25**, **Show Thunderbolt** and **Switch Input**.
 
-Both modes require one active display path and one saved profile matching the complete Dell EDID. Preview sends no monitor commands and writes no preferences or backups. Zero changes means no apply is needed. If a profile is shared across identities, separate it in BetterDisplay first. The script uses Python from Xcode Command Line Tools and internal preference names from BetterDisplay 5.4.1. Review the preview again after app updates.
+### Preview and apply
 
-**WD25** requires the WD25 DisplayPort branch even for preview, BetterDisplay Pro for custom controls and `~/.local/bin/wd25-ddc` version 0.2.1 or later. Version 0.2.0 could briefly blank the screen during a read. Apply initializes new brightness, contrast, volume and sharpness sliders from hardware. It adds **Show WD25**, **Show Thunderbolt** and **Switch Input**, enables Control Integration and disables native DDC, Combined Brightness and software adjustments on this profile. Visible brightness can change on relaunch if software dimming was active. Leave periodic polling off. An existing managed setup can add the lock settings without reinstalling its controls if those are the only new changes.
+1. Open BetterDisplay with the Dell connected so it saves the profile. Even for preview, the script needs one active display path and one profile matching the Dell’s complete display identity (EDID). Separate shared profiles in BetterDisplay first.
+2. Choose the preview for the current cable. It sends no monitor commands and writes no preferences or backups. If it reports zero changes, stop here.
+3. Review the changes and **quit BetterDisplay before applying**. Keep the same cable and input selected. On WD25, apply reads the monitor to initialize new sliders. Even reads can disrupt video. Keep the joystick accessible. Thunderbolt mode sends no monitor commands.
+4. Run the corresponding apply command. Wait for verification and reopen BetterDisplay. If you used software dimming, the picture may brighten. Check the hardware levels and leave periodic polling off.
 
-**Direct Thunderbolt** requires a U4025QW in the Mac’s Thunderbolt device list and an active tunneled DisplayPort connection to the Dell. This mode needs no WD25 helper and sends no monitor commands, even on apply. It leaves native DDC and existing controls alone. For the switching shortcut, check that **Device Control → DDC Control** is enabled on the Dell.
+| Connection | Preview (default) | Apply after review |
+|---|---|---|
+| WD25 | `./betterdisplay.sh --dry-run` | `./betterdisplay.sh --apply` |
+| Direct Thunderbolt | `./betterdisplay.sh --thunderbolt --dry-run` | `./betterdisplay.sh --thunderbolt --apply` |
 
 ### Undo automatic setup
 
@@ -38,7 +44,7 @@ To change just the lock behavior without installing controls, select **Settings 
 
 ### WD25 hardware controls
 
-Use this option to configure individual controls. With this Mac on the WD25 and the Dell on DisplayPort, check the hardware brightness.
+With this Mac on the WD25 and the Dell on DisplayPort, [check the connection](../../wd25-ddc/README.md#check-the-connection) first. Keep the joystick accessible. Even a read can interrupt the picture. Check the hardware brightness.
 
 ```sh
 "$HOME/.local/bin/wd25-ddc" get brightness
@@ -76,11 +82,11 @@ Use the same 0–1 scale, 100 multiplier, `%.0f` outgoing format and 0.6 second 
 | Volume | `"$HOME/.local/bin/wd25-ddc" set volume '[*:VALUE:*]'` | `"$HOME/.local/bin/wd25-ddc" get volume` |
 | Sharpness | `"$HOME/.local/bin/wd25-ddc" set sharpness '[*:VALUE:*]'` | `"$HOME/.local/bin/wd25-ddc" get sharpness` |
 
-For volume, check the audio device association and controller precedence. For this Dell, use **Audio Device Configuration** and choose the volume-only mute and unmute methods. Use 0 as the minimum and verify that it actually silences the speakers. Leave native mute unassigned. BetterDisplay manages the previous level. The helper stores no state.
+For volume, check the audio device association and controller precedence. For this Dell, use **Audio Device Configuration** and choose the volume-only mute and unmute methods. Use 0 as the minimum and verify that it actually silences the speakers. Leave native mute unassigned. BetterDisplay manages the previous level. `wd25-ddc` stores no volume history.
 
 ### Input actions
 
-Under Configure Integration Controls, create separate **command** controls as needed. Custom controls require BetterDisplay Pro. These are one-shot actions with no startup restoration or polling.
+**Eject shared drives and keep the joystick and power button within reach before testing.** Under Configure Integration Controls, create separate **command** controls as needed. Custom controls require BetterDisplay Pro. These are one-shot actions with no startup restoration or polling.
 
 | Action | Shell script |
 |---|---|
@@ -89,11 +95,11 @@ Under Configure Integration Controls, create separate **command** controls as ne
 | Show HDMI | `"$HOME/.local/bin/wd25-ddc" set input hdmi` |
 | Switch Input | `"$HOME/.local/bin/wd25-ddc" toggle input` |
 
-These buttons run on the docked Mac. **Switch Input** reads the current source and toggles it. The [shared keyboard shortcut](shortcuts.md) selects the other connection directly. Eject shared drives first. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
+These buttons run on the docked Mac. **Switch Input** reads the current source and toggles it. The [shared keyboard shortcut](shortcuts.md) selects the other connection directly. To check the state separately use `"$HOME/.local/bin/wd25-ddc" get input --name`.
 
 ### Undo manual setup
 
-Disable the controls you added, restore the recorded profile settings and check the brightness on the monitor. Keep the helper installed if the shared keyboard shortcut still uses it.
+Disable the controls you added, restore the recorded profile settings and check the brightness on the monitor. Keep `wd25-ddc` installed if the shared keyboard shortcut still uses it.
 
 [BetterDisplay Control Integration guide](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/control-integration/) · [Device Control Settings](https://betterdisplay.pro/guide/interface-reference/settings/displays/display/device-control/settings/)
 

@@ -1,14 +1,27 @@
 # Hardware test notes
 
-These results describe specific tests with a Dell U4025QW and WD25. For day-to-day use, follow the [installation guide](../README.md#install) and [command reference](controls.md).
+These observations cover a Dell U4025QW and WD25 on one M4 Max. The most recent live build documented here is 0.2.2. This checkout builds 0.2.3. For day-to-day use, follow the [installation guide](../README.md#install) and [command reference](controls.md).
+
+| Observation | What it means for testing |
+|---|---|
+| A read on 0.2.0 coincided with a blackout. | Upgrade before sending monitor commands. |
+| A switch succeeded despite an invalid first readback. | Check the selected input separately. Never repeat the switch automatically. |
+| Selecting a sleeping Mac produced a black screen. | Wake the selected Mac after the shared keyboard moves. |
+| Layout and RGB changes affected other settings. | Check the display identity after a layout change and the color preset after a gain change. |
+
+The following sections record past results. Before any new input, layout or power test, eject shared drives and make sure you can recover with the joystick or power button.
 
 ## WD25 helper 0.2.2
 
-The 0.2.2 release build also completed a live `status` read on the M4 through the WD25 while the Dell showed Thunderbolt. It reported port 2 and input 0x0F19, with no HDCP reset in the observation window. Alternate controller revisions and capability flags were tested in simulation.
+The 0.2.2 release build completed a live `status` read on the M4 through the WD25 while the Dell showed Thunderbolt. It reported port 2 and input 0x0F19, with no HDCP reset in the observation window. Alternate controller revisions and capability flags were tested in simulation.
 
 ## WD25 blackout investigation, 2026-12-14
 
-With 0.2.0, a single brightness query coincided with an HDCP reset and a user-confirmed blackout. With MSTM_CTRL left at zero, a discovery probe identified port 2 and a separate brightness query returned 75. The user observed no blackout during either check. The 0.2.1 release build also read 75. macOS logged DisplayPort interrupts during all three checks with no HDCP reset. The following 0.2.1 writes were then checked individually with the M4 on DisplayPort. The user confirmed visible changes without unexpected flashing. Each level was restored and verified with no HDCP resets.
+With 0.2.0, a single brightness query coincided with an HDCP reset and a user-confirmed blackout.
+
+With `MSTM_CTRL` left at zero, a discovery probe identified port 2 and a separate brightness query returned 75. The user observed no blackout during either check. The 0.2.1 release build also read 75. macOS logged DisplayPort interrupts during all three checks with no HDCP reset.
+
+The following 0.2.1 writes were then checked individually with the M4 on DisplayPort. The user confirmed visible changes without unexpected flashing. Each level was restored and verified with no HDCP resets.
 
 | Control | Hardware readbacks |
 |---|---|
